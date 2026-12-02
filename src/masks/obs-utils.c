@@ -9,6 +9,80 @@ void label_indent(char *label, const char *label_text)
 	strcat(label, label_text);
 }
 
+bool mask_filter_begin(base_filter_data_t *base)
+{
+	obs_source_t *target = obs_filter_get_target(base->context);
+	base->width = obs_source_get_base_width(target);
+	base->height = obs_source_get_base_height(target);
+
+	const enum gs_color_space preferred_spaces[] = {
+		GS_CS_SRGB,
+		GS_CS_SRGB_16F,
+		GS_CS_709_EXTENDED,
+	};
+	const enum gs_color_space space =
+		obs_source_get_color_space(target, OBS_COUNTOF(preferred_spaces), preferred_spaces);
+	if (space == GS_CS_709_EXTENDED) {
+		obs_source_skip_video_filter(base->context);
+		return false;
+	}
+	return obs_source_process_filter_begin_with_color_space(base->context, gs_get_format_from_space(space), space,
+								OBS_NO_DIRECT_RENDERING);
+}
+
+void mask_filter_end(base_filter_data_t *base, gs_effect_t *effect, const char *technique)
+{
+	gs_blend_state_push();
+	gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	obs_source_process_filter_tech_end(base->context, effect, 0, 0, technique);
+	gs_blend_state_pop();
+}
+
+void mask_set_uv_size(gs_eparam_t *param, const base_filter_data_t *base)
+{
+	if (param) {
+		struct vec2 uv_size = {.x = (float)base->width, .y = (float)base->height};
+		gs_effect_set_vec2(param, &uv_size);
+	}
+}
+
+void mask_set_weak_source(obs_weak_source_t **weak, const char *name)
+{
+	obs_source_t *source = (name && *name) ? obs_get_source_by_name(name) : NULL;
+	obs_weak_source_release(*weak);
+	*weak = source ? obs_source_get_weak_source(source) : NULL;
+	obs_source_release(source);
+}
+
+gs_texture_t *mask_render_source(gs_texrender_t **render, obs_source_t *source)
+{
+	const enum gs_color_space preferred_spaces[] = {
+		GS_CS_SRGB,
+		GS_CS_SRGB_16F,
+		GS_CS_709_EXTENDED,
+	};
+	const enum gs_color_space space =
+		obs_source_get_color_space(source, OBS_COUNTOF(preferred_spaces), preferred_spaces);
+	*render = create_or_reset_texrender(*render, gs_get_format_from_space(space));
+
+	const uint32_t width = obs_source_get_width(source);
+	const uint32_t height = obs_source_get_height(source);
+	bool rendered = false;
+	gs_blend_state_push();
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+	if (gs_texrender_begin_with_color_space(*render, width, height, space)) {
+		struct vec4 clear_color;
+		vec4_zero(&clear_color);
+		gs_clear(GS_CLEAR_COLOR, &clear_color, 0.0f, 0);
+		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
+		obs_source_video_render(source);
+		gs_texrender_end(*render);
+		rendered = true;
+	}
+	gs_blend_state_pop();
+	return rendered ? gs_texrender_get_texture(*render) : NULL;
+}
+
 struct item_search {
 	const char *name;
 	obs_sceneitem_t *item;

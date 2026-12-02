@@ -1,6 +1,60 @@
 #include "color-adjustments.h"
 #include "obs-utils.h"
 
+static const char *const color_adj_param_names[COLOR_ADJ_PARAM_COUNT] = {
+	"min_brightness", "max_brightness", "min_contrast",  "max_contrast",
+	"min_saturation", "max_saturation", "min_hue_shift", "max_hue_shift",
+};
+
+// Uniform values that leave the image unchanged.
+static const float color_adj_identity[COLOR_ADJ_PARAM_COUNT] = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f};
+
+static void color_adjustments_values(const color_adjustments_data_t *d, float v[COLOR_ADJ_PARAM_COUNT])
+{
+	memcpy(v, color_adj_identity, sizeof(color_adj_identity));
+	if (!d) {
+		return;
+	}
+	if (d->adj_brightness) {
+		v[0] = d->min_brightness;
+		v[1] = d->max_brightness;
+	}
+	if (d->adj_contrast) {
+		v[2] = d->min_contrast;
+		v[3] = d->max_contrast;
+	}
+	if (d->adj_saturation) {
+		v[4] = d->min_saturation;
+		v[5] = d->max_saturation;
+	}
+	if (d->adj_hue_shift) {
+		v[6] = d->min_hue_shift;
+		v[7] = d->max_hue_shift;
+	}
+}
+
+void color_adjustments_load_params(color_adj_params_t *params, gs_effect_t *effect)
+{
+	for (size_t i = 0; i < COLOR_ADJ_PARAM_COUNT; i++) {
+		params->param[i] = effect ? gs_effect_get_param_by_name(effect, color_adj_param_names[i]) : NULL;
+	}
+}
+
+void color_adjustments_set_params(const color_adj_params_t *params, const color_adjustments_data_t *from,
+				  const color_adjustments_data_t *to, float f)
+{
+	float a[COLOR_ADJ_PARAM_COUNT], b[COLOR_ADJ_PARAM_COUNT];
+	color_adjustments_values(from, a);
+	color_adjustments_values(to, b);
+	for (size_t i = 0; i < COLOR_ADJ_PARAM_COUNT; i++) {
+		if (params->param[i]) {
+			gs_effect_set_float(params->param[i], a[i] * (1.0f - f) + b[i] * f);
+		}
+	}
+}
+
+static bool setting_mask_adjustment_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+
 void color_adjustments_update(color_adjustments_data_t *data, obs_data_t *settings)
 {
 	data->adj_brightness = obs_data_get_bool(settings, "brightness");
