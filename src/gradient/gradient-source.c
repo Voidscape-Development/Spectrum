@@ -5,7 +5,6 @@
 #define SOURCE_PREFIX "gradient_"
 
 struct gradient_source {
-	obs_source_t *context;
 	uint32_t width;
 	uint32_t height;
 	gradient_t gradient;
@@ -28,7 +27,6 @@ static void gradient_source_update(void *data, obs_data_t *settings)
 static void *gradient_source_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct gradient_source *s = bzalloc(sizeof(struct gradient_source));
-	s->context = source;
 	gradient_init(&s->gradient, source, SOURCE_PREFIX);
 	gradient_source_update(s, settings);
 	return s;
