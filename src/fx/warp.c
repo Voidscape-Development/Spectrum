@@ -43,7 +43,6 @@ struct warp_data {
 	uint32_t map_w, map_h;
 	// What the map was built for.
 	double map_key[2 * MESH_MAX * MESH_MAX + 6];
-	bool map_valid;
 };
 
 static uint32_t warp_padding(obs_data_t *settings)
@@ -334,7 +333,7 @@ static void mesh_params(struct warp_data *d, gs_effect_t *effect, obs_data_t *s,
 	const uint32_t mw = (uint32_t)fmax(4.0, round(MAP_NODES * ow / longer));
 	const uint32_t mh = (uint32_t)fmax(4.0, round(MAP_NODES * oh / longer));
 
-	if (!d->map_valid || memcmp(key, d->map_key, sizeof(key)) != 0 || d->map_w != mw || d->map_h != mh) {
+	if (!d->map || memcmp(key, d->map_key, sizeof(key)) != 0 || d->map_w != mw || d->map_h != mh) {
 		float *data = bmalloc(sizeof(float) * 4 * mw * mh);
 		for (uint32_t j = 0; j < mh; j++) {
 			for (uint32_t i = 0; i < mw; i++) {
@@ -361,7 +360,6 @@ static void mesh_params(struct warp_data *d, gs_effect_t *effect, obs_data_t *s,
 		d->map_w = mw;
 		d->map_h = mh;
 		memcpy(d->map_key, key, sizeof(key));
-		d->map_valid = d->map != NULL;
 	}
 	fx_set_texture(effect, "map_tex", d->map);
 	fx_set_vec2(effect, "map_nodes", (float)mw, (float)mh);
