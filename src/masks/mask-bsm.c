@@ -7,7 +7,7 @@ mask_bsm_data_t *mask_bsm_create()
 
 	data->bsm_mask_texrender = create_or_reset_texrender(NULL, GS_RGBA);
 	data->bsm_buffer_texrender = create_or_reset_texrender(NULL, GS_RGBA);
-	dstr_init_copy(&data->mask_source_name, "");
+	source_ref_init(&data->mask_source);
 
 	gs_effect_t *effect = load_shader_effect(NULL, "/shaders/masks/boom-so-much-mask.effect");
 	data->effect_bsm_mask = effect;
@@ -32,16 +32,14 @@ void mask_bsm_destroy(mask_bsm_data_t *data)
 	gs_texrender_destroy(data->mask_source_texrender);
 	obs_leave_graphics();
 
-	obs_weak_source_release(data->mask_source_source);
-	dstr_free(&data->mask_source_name);
+	source_ref_free(&data->mask_source);
 	bfree(data);
 }
 
 void mask_bsm_update(mask_bsm_data_t *data, obs_data_t *settings)
 {
 	const char *mask_source_name = obs_data_get_string(settings, "bsm_mask_source");
-	dstr_copy(&data->mask_source_name, mask_source_name);
-	mask_set_weak_source(&data->mask_source_source, mask_source_name);
+	source_ref_set_name(&data->mask_source, mask_source_name);
 
 	data->fade_time = (float)obs_data_get_double(settings, "bsm_time");
 	data->freeze_frame = obs_data_get_bool(settings, "bsm_freeze");
@@ -73,19 +71,14 @@ void bsm_mask_top_properties(obs_properties_t *props)
 void bsm_mask_tick(mask_bsm_data_t *data, float seconds)
 {
 	data->seconds = seconds;
+	source_ref_tick(&data->mask_source, seconds);
 }
 
 // Renders the mask source into *texture. Returns false (passing the input
 // through to the output) when there is none.
 static bool get_mask_source_texture(mask_bsm_data_t *data, base_filter_data_t *base, gs_texture_t **texture)
 {
-	// Groups can take a few frames to register, so retry the lookup while
-	// a mask source is selected but not yet found.
-	if (!data->mask_source_source && !dstr_is_empty(&data->mask_source_name)) {
-		mask_set_weak_source(&data->mask_source_source, data->mask_source_name.array);
-	}
-
-	obs_source_t *source = obs_weak_source_get_source(data->mask_source_source);
+	obs_source_t *source = source_ref_get(&data->mask_source);
 	if (!source) {
 		gs_texrender_t *tmp = base->output_texrender;
 		base->output_texrender = base->input_texrender;

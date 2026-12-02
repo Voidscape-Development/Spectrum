@@ -369,6 +369,7 @@ static void mask_filter_video_tick(void *data, float seconds)
 		obs_source_update(filter->base->context, NULL);
 	}
 
+	mask_source_tick(filter->source_data, seconds);
 	if (!mask_filter_multi_pass(filter)) {
 		return;
 	}

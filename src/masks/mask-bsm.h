@@ -4,6 +4,7 @@
 #include <util/dstr.h>
 #include "base-filter.h"
 #include "color-adjustments.h"
+#include "../common/obs-utils.h"
 
 struct mask_bsm_data;
 typedef struct mask_bsm_data mask_bsm_data_t;
@@ -14,13 +15,11 @@ struct mask_bsm_data {
 	gs_texrender_t *mask_source_texrender;
 	gs_effect_t *effect_bsm_mask;
 
-	obs_weak_source_t *mask_source_source;
+	struct source_ref mask_source;
 	float fade_time;
 	float seconds;
 	float alpha_reduction;
 	bool freeze_frame;
-
-	struct dstr mask_source_name;
 
 	// shader params
 	gs_eparam_t *param_bsm_image;

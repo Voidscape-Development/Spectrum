@@ -16,9 +16,6 @@ bool mask_filter_begin(base_filter_data_t *base);
 void mask_filter_end(base_filter_data_t *base, gs_effect_t *effect, const char *technique);
 // Sets a float2 uniform (if the effect has it) to base's size.
 void mask_set_uv_size(gs_eparam_t *param, const base_filter_data_t *base);
-// Points *weak at the source called `name` (NULL if there is none), releasing
-// the previous reference.
-void mask_set_weak_source(obs_weak_source_t **weak, const char *name);
 // Renders `source` in its own color space into *render, which is (re)created
 // as needed and kept for the next frame. Returns the texture, or NULL.
 gs_texture_t *mask_render_source(gs_texrender_t **render, obs_source_t *source);

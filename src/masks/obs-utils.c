@@ -46,14 +46,6 @@ void mask_set_uv_size(gs_eparam_t *param, const base_filter_data_t *base)
 	}
 }
 
-void mask_set_weak_source(obs_weak_source_t **weak, const char *name)
-{
-	obs_source_t *source = (name && *name) ? obs_get_source_by_name(name) : NULL;
-	obs_weak_source_release(*weak);
-	*weak = source ? obs_source_get_weak_source(source) : NULL;
-	obs_source_release(source);
-}
-
 gs_texture_t *mask_render_source(gs_texrender_t **render, obs_source_t *source)
 {
 	const enum gs_color_space preferred_spaces[] = {
