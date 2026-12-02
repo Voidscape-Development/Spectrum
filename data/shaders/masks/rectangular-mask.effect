@@ -13,8 +13,8 @@ uniform float zoom;
 uniform float2 aspect_ratio;
 uniform float2 global_position;
 uniform float global_scale;
-uniform float max_corner_radius;
 uniform float4 corner_radius;
+uniform float4 item_crop;
 uniform float4 corner_style;
 uniform float squircle_exponent;
 uniform float feather_shift;
@@ -56,9 +56,20 @@ float SDF(float2 coord, float2 dims, float4 radii, float4 styles)
 	radii.xy = coord.x > 0.0f ? radii.xy : radii.zw;
 	styles.xy = coord.x > 0.0f ? styles.xy : styles.zw;
 	radii.x = coord.y > 0.0f ? radii.x : radii.y;
+	// Keep the radius within the box so oversized corners don't distort the shape.
+	radii.x = min(radii.x, max(min(dims.x, dims.y), 0.0f));
 	styles.x = coord.y > 0.0f ? styles.x : styles.y;
 	float2 dist = abs(coord) - dims;
 	return CornerSDF(dist.x, dist.y, radii.x, styles.x, squircle_exponent, 0.7071068f);
+}
+
+// Coverage of the area the scene item leaves visible (left, top, right, bottom crop) with rounded corners, so
+// rounding still shows when the item's crop or Crop to Bounding Box cuts off the mask's own corners.
+float ItemCropAlpha(float2 coord)
+{
+	float2 lo = item_crop.xy;
+	float2 hi = uv_size - item_crop.zw;
+	return EdgeAlpha(SDF(coord - (lo + hi) * 0.5f, (hi - lo) * 0.5f, corner_radius, corner_style));
 }
 
 VertData mainTransform(VertData v_in)
@@ -79,7 +90,7 @@ float4 alphaImage(VertData v_in) : TARGET
 	d = feather_amount > 0.0f ? smoothstep(0.0f, feather_amount, -d + feather_amount) : EdgeAlpha(d) * zero;
 	
 	float4 color = image.Sample(textureSampler, (mask_position + dist / zoom / global_scale) / uv_size);
-	return float4(color.rgb, (1.0f - invert) * color.a * d + invert * color.a * (1.0f - d));
+	return float4(color.rgb, ((1.0f - invert) * color.a * d + invert * color.a * (1.0f - d)) * ItemCropAlpha(coord));
 }
 
 float4 alphaFrameCheckImage(VertData v_in) : TARGET
@@ -99,7 +110,7 @@ float4 alphaFrameCheckImage(VertData v_in) : TARGET
 	d = (d + alpha_zero) / (1.0 + alpha_zero);
 	
 	float4 color = image.Sample(textureSampler, (mask_position + dist / zoom / global_scale) / uv_size);
-	return float4(color.rgb, color.a * d);
+	return float4(color.rgb, color.a * d * ItemCropAlpha(coord));
 }
 
 float4 adjustmentsImage(VertData v_in) : TARGET
