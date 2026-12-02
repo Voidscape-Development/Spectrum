@@ -1,13 +1,6 @@
 #include "pixelate.h"
 #include "dual_kawase.h"
 
-void set_pixelate_blur_types(obs_properties_t *props)
-{
-	obs_property_t *p = obs_properties_get(props, "blur_type");
-	obs_property_list_clear(p);
-	obs_property_list_add_int(p, obs_module_text(TYPE_AREA_LABEL), TYPE_AREA);
-}
-
 void pixelate_setup_callbacks(blur_filter_data_t *data)
 {
 	data->video_render = render_video_pixelate;

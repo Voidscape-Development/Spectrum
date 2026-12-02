@@ -7,7 +7,6 @@
 
 #define MIN_LENS_BLUR_RADIUS 0.5f
 
-extern void set_lens_blur_types(obs_properties_t *props);
 extern void lens_setup_callbacks(blur_filter_data_t *data);
 extern void render_video_lens(blur_filter_data_t *data);
 extern void load_effect_lens(blur_filter_data_t *filter);

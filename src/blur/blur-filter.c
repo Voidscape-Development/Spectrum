@@ -29,24 +29,6 @@ static obs_properties_t *blur_filter_properties(void *data);
 static void blur_filter_reload_effect(blur_filter_data_t *filter);
 static void load_static_effects(blur_filter_data_t *filter);
 
-static bool setting_blur_algorithm_modified(void *data, obs_properties_t *props, obs_property_t *p,
-					    obs_data_t *settings);
-static bool setting_effect_mask_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-static bool setting_blur_types_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-static bool setting_pixelate_animate_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-static bool setting_effect_mask_source_filter_modified(obs_properties_t *props, obs_property_t *p,
-						       obs_data_t *settings);
-static void set_blur_radius_settings(const char *name, float min_val, float max_val, float step_size,
-				     obs_properties_t *props);
-static bool settings_blur_area(obs_properties_t *props, obs_data_t *settings);
-static bool settings_blur_directional(obs_properties_t *props);
-static bool settings_blur_zoom(obs_properties_t *props);
-static bool settings_blur_tilt_shift(obs_properties_t *props);
-static bool settings_blur_vector(obs_properties_t *props, blur_filter_data_t *filter);
-static bool settings_blur_depth(obs_properties_t *props);
-static void lens_frost_visibility(obs_properties_t *props, obs_data_t *settings);
-static bool setting_lens_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-
 static void apply_effect_mask(blur_filter_data_t *filter);
 static void apply_effect_mask_box(blur_filter_data_t *filter, float left, float right, float top, float bot,
 				  float corner_radius_pct, float feathering_pct, bool invert);
@@ -1064,776 +1046,114 @@ static void apply_effect_mask_circle(blur_filter_data_t *filter)
 	draw_mask_pass(filter);
 }
 
-static obs_properties_t *blur_filter_properties(void *data)
+/* ------------------------------------------------------------------------
+ * Properties
+ * --------------------------------------------------------------------- */
+
+struct list_item {
+	const char *text;
+	int value;
+};
+
+static obs_property_t *add_list(obs_properties_t *props, const char *name, const char *text,
+				const struct list_item *items, size_t count)
 {
-	blur_filter_data_t *filter = data;
-
-	obs_properties_t *props = obs_properties_create();
-	obs_properties_set_param(props, filter, NULL);
-
-	obs_property_t *blur_algorithms = obs_properties_add_list(props, "blur_algorithm",
-								  obs_module_text("BlurFilter.BlurAlgorithm"),
-								  OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-
-	obs_property_list_add_int(blur_algorithms, obs_module_text(ALGO_GAUSSIAN_LABEL), ALGO_GAUSSIAN);
-	obs_property_list_add_int(blur_algorithms, obs_module_text(ALGO_BOX_LABEL), ALGO_BOX);
-	obs_property_list_add_int(blur_algorithms, obs_module_text(ALGO_DUAL_KAWASE_LABEL), ALGO_DUAL_KAWASE);
-	obs_property_list_add_int(blur_algorithms, obs_module_text(ALGO_PIXELATE_LABEL), ALGO_PIXELATE);
-	obs_property_list_add_int(blur_algorithms, obs_module_text(ALGO_TEMPORAL_LABEL), ALGO_TEMPORAL);
-	obs_property_list_add_int(blur_algorithms, obs_module_text(ALGO_LENS_LABEL), ALGO_LENS);
-	obs_property_list_add_int(blur_algorithms, obs_module_text(ALGO_FROSTED_LABEL), ALGO_FROSTED);
-
-	obs_property_set_modified_callback2(blur_algorithms, setting_blur_algorithm_modified, data);
-
-	obs_property_t *blur_types = obs_properties_add_list(props, "blur_type", obs_module_text("BlurFilter.BlurType"),
-							     OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(blur_types, obs_module_text(TYPE_AREA_LABEL), TYPE_AREA);
-	obs_property_list_add_int(blur_types, obs_module_text(TYPE_DIRECTIONAL_LABEL), TYPE_DIRECTIONAL);
-	obs_property_list_add_int(blur_types, obs_module_text(TYPE_ZOOM_LABEL), TYPE_ZOOM);
-	obs_property_list_add_int(blur_types, obs_module_text(TYPE_MOTION_LABEL), TYPE_MOTION);
-	obs_property_list_add_int(blur_types, obs_module_text(TYPE_TILTSHIFT_LABEL), TYPE_TILTSHIFT);
-	obs_property_set_modified_callback2(blur_types, setting_blur_types_modified, data);
-
-	obs_property_t *pixelate_types = obs_properties_add_list(props, "pixelate_type",
-								 obs_module_text("BlurFilter.PixelateType"),
-								 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-
-	obs_property_list_add_int(pixelate_types, obs_module_text(PIXELATE_TYPE_SQUARE_LABEL), PIXELATE_TYPE_SQUARE);
-	obs_property_list_add_int(pixelate_types, obs_module_text(PIXELATE_TYPE_HEXAGONAL_LABEL),
-				  PIXELATE_TYPE_HEXAGONAL);
-	obs_property_list_add_int(pixelate_types, obs_module_text(PIXELATE_TYPE_CIRCLE_LABEL), PIXELATE_TYPE_CIRCLE);
-	obs_property_list_add_int(pixelate_types, obs_module_text(PIXELATE_TYPE_TRIANGLE_LABEL),
-				  PIXELATE_TYPE_TRIANGLE);
-	obs_property_list_add_int(pixelate_types, obs_module_text(PIXELATE_TYPE_VORONOI_LABEL), PIXELATE_TYPE_VORONOI);
-	obs_property_list_add_int(pixelate_types, obs_module_text(PIXELATE_TYPE_RHOMBOID_LABEL),
-				  PIXELATE_TYPE_RHOMBOID);
-	obs_property_list_add_int(pixelate_types, obs_module_text(PIXELATE_TYPE_TRIAKIS_LABEL), PIXELATE_TYPE_TRIAKIS);
-
-	obs_property_set_modified_callback(pixelate_types, setting_pixelate_animate_modified);
-
 	obs_property_t *p =
-		obs_properties_add_float_slider(props, "radius", obs_module_text("BlurFilter.Radius"), 0.0, 80.1, 0.1);
-	obs_property_float_set_suffix(p, "px");
+		obs_properties_add_list(props, name, obs_module_text(text), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	for (size_t i = 0; i < count; i++)
+		obs_property_list_add_int(p, obs_module_text(items[i].text), items[i].value);
+	return p;
+}
 
-	// Lens (bokeh) aperture
-	obs_properties_t *lens = obs_properties_create();
-	p = obs_properties_add_list(lens, "lens_shape", obs_module_text("BlurFilter.Lens.Shape"), OBS_COMBO_TYPE_LIST,
-				    OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Lens.Shape.Circle"), LENS_SHAPE_CIRCLE);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Lens.Shape.Hexagon"), LENS_SHAPE_HEXAGON);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Lens.Shape.Octagon"), LENS_SHAPE_OCTAGON);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Lens.Shape.Polygon"), LENS_SHAPE_POLYGON);
-	obs_property_set_modified_callback(p, setting_lens_modified);
-	obs_properties_add_int_slider(lens, "lens_blades", obs_module_text("BlurFilter.Lens.Blades"), 3, 16, 1);
-	p = obs_properties_add_float_slider(lens, "lens_rotation", obs_module_text("BlurFilter.Lens.Rotation"), -180.0,
-					    180.0, 0.1);
-	obs_property_float_set_suffix(p, "deg");
-	p = obs_properties_add_float_slider(lens, "lens_roundness", obs_module_text("BlurFilter.Lens.Roundness"), 0.0,
-					    100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_list(lens, "lens_quality", obs_module_text("BlurFilter.Lens.Quality"),
-				    OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Lens.Quality.Draft"), LENS_QUALITY_DRAFT);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Lens.Quality.Normal"), LENS_QUALITY_NORMAL);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Lens.Quality.High"), LENS_QUALITY_HIGH);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Lens.Quality.Ultra"), LENS_QUALITY_ULTRA);
-	p = obs_properties_add_bool(lens, "lens_highlights", obs_module_text("BlurFilter.Lens.Highlights"));
-	obs_property_set_modified_callback(p, setting_lens_modified);
-	p = obs_properties_add_float_slider(lens, "lens_highlight_threshold",
-					    obs_module_text("BlurFilter.Lens.HighlightThreshold"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	obs_properties_add_float_slider(lens, "lens_highlight_gain", obs_module_text("BlurFilter.Lens.HighlightGain"),
-					0.0, 200.0, 0.1);
-	obs_properties_add_group(props, "lens_group", obs_module_text("BlurFilter.Lens"), OBS_GROUP_NORMAL, lens);
+#define ADD_LIST(props, name, text, items) add_list(props, name, text, items, OBS_COUNTOF(items))
 
-	// Depth map
-	obs_properties_t *depth = obs_properties_create();
-	p = obs_properties_add_list(depth, "depth_map", obs_module_text("BlurFilter.Depth.Map"), OBS_COMBO_TYPE_LIST,
-				    OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Depth.Map.Luminance"), DEPTH_MAP_LUMINANCE);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Depth.Map.Alpha"), DEPTH_MAP_ALPHA);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Depth.Map.EffectMask"), DEPTH_MAP_EFFECT_MASK);
-	obs_property_set_modified_callback(p, setting_lens_modified);
-	p = obs_properties_add_list(depth, "depth_source", obs_module_text("BlurFilter.Depth.Source"),
-				    OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
+static obs_property_t *add_slider(obs_properties_t *props, const char *name, const char *text, double min, double max,
+				  double step, const char *suffix)
+{
+	obs_property_t *p = obs_properties_add_float_slider(props, name, obs_module_text(text), min, max, step);
+	if (suffix)
+		obs_property_float_set_suffix(p, suffix);
+	return p;
+}
+
+// Editable list of every source and scene by name, headed by an empty
+// entry labeled `none_text` (or blank if NULL).
+static void add_source_list(obs_properties_t *props, const char *name, const char *text, const char *none_text)
+{
+	obs_property_t *p = obs_properties_add_list(props, name, obs_module_text(text), OBS_COMBO_TYPE_EDITABLE,
+						    OBS_COMBO_FORMAT_STRING);
 	obs_enum_sources(add_source_to_list, p);
 	obs_enum_scenes(add_source_to_list, p);
-	obs_property_list_insert_string(p, 0, obs_module_text("BlurFilter.Background.None"), "");
-	obs_properties_add_bool(depth, "depth_invert", obs_module_text("BlurFilter.Depth.Invert"));
-	p = obs_properties_add_list(depth, "depth_focus_mode", obs_module_text("BlurFilter.Depth.FocusMode"),
-				    OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Depth.FocusMode.Distance"), DEPTH_FOCUS_DISTANCE);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Depth.FocusMode.Point"), DEPTH_FOCUS_POINT);
-	obs_property_set_modified_callback(p, setting_lens_modified);
-	p = obs_properties_add_float_slider(depth, "depth_focus_distance",
-					    obs_module_text("BlurFilter.Depth.FocusDistance"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(depth, "depth_focus_x", obs_module_text("BlurFilter.Depth.FocusX"), 0.0,
-					    100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(depth, "depth_focus_y", obs_module_text("BlurFilter.Depth.FocusY"), 0.0,
-					    100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(depth, "depth_focus_range", obs_module_text("BlurFilter.Depth.FocusRange"),
-					    0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(depth, "depth_focus_falloff",
-					    obs_module_text("BlurFilter.Depth.FocusFalloff"), 0.1, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	obs_properties_add_group(props, "depth_group", obs_module_text("BlurFilter.Depth"), OBS_GROUP_NORMAL, depth);
-
-	// Frosted glass
-	obs_properties_t *frost = obs_properties_create();
-	p = obs_properties_add_list(frost, "frost_style", obs_module_text("BlurFilter.Frost.Style"),
-				    OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Frost.Style.Frosted"), FROST_STYLE_FROSTED);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Frost.Style.Ribbed"), FROST_STYLE_RIBBED);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Frost.Style.Pebbled"), FROST_STYLE_PEBBLED);
-	obs_property_list_add_int(p, obs_module_text("BlurFilter.Frost.Style.Rippled"), FROST_STYLE_RIPPLED);
-	p = obs_properties_add_float_slider(frost, "frost_grain", obs_module_text("BlurFilter.Frost.Grain"), 0.5, 200.0,
-					    0.1);
-	obs_property_float_set_suffix(p, "px");
-	p = obs_properties_add_float_slider(frost, "frost_amount", obs_module_text("BlurFilter.Frost.Amount"), 0.0,
-					    200.0, 0.1);
-	obs_property_float_set_suffix(p, "px");
-	p = obs_properties_add_float_slider(frost, "frost_angle", obs_module_text("BlurFilter.Frost.Angle"), -180.0,
-					    180.0, 0.1);
-	obs_property_float_set_suffix(p, "deg");
-	p = obs_properties_add_bool(frost, "frost_tint", obs_module_text("BlurFilter.Frost.Tint"));
-	obs_property_set_modified_callback(p, setting_lens_modified);
-	obs_properties_add_color(frost, "frost_tint_color", obs_module_text("BlurFilter.Frost.TintColor"));
-	p = obs_properties_add_float_slider(frost, "frost_tint_amount", obs_module_text("BlurFilter.Frost.TintAmount"),
-					    0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	obs_properties_add_group(props, "frost_group", obs_module_text("BlurFilter.Frost"), OBS_GROUP_NORMAL, frost);
-
-	obs_properties_t *vector_blur = obs_properties_create();
-
-	obs_property_t *vector_source = obs_properties_add_list(vector_blur, "vector_source",
-								obs_module_text("BlurFilter.VectorBlur.Source"),
-								OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(add_source_to_list, vector_source);
-	obs_enum_scenes(add_source_to_list, vector_source);
-	obs_property_list_insert_string(vector_source, 0, "", "");
-
-	obs_property_t *vector_channel = obs_properties_add_list(vector_blur, "vector_blur_channel",
-								 obs_module_text("BlurFilter.VectorBlur.Channel"),
-								 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(vector_channel, obs_module_text(GRADIENT_CHANNEL_RED_LABEL), GRADIENT_CHANNEL_RED);
-	obs_property_list_add_int(vector_channel, obs_module_text(GRADIENT_CHANNEL_GREEN_LABEL),
-				  GRADIENT_CHANNEL_GREEN);
-	obs_property_list_add_int(vector_channel, obs_module_text(GRADIENT_CHANNEL_BLUE_LABEL), GRADIENT_CHANNEL_BLUE);
-	obs_property_list_add_int(vector_channel, obs_module_text(GRADIENT_CHANNEL_ALPHA_LABEL),
-				  GRADIENT_CHANNEL_ALPHA);
-	obs_property_list_add_int(vector_channel, obs_module_text(GRADIENT_CHANNEL_LUMINANCE_LABEL),
-				  GRADIENT_CHANNEL_LUMINANCE);
-	obs_property_list_add_int(vector_channel, obs_module_text(GRADIENT_CHANNEL_SATURATION_LABEL),
-				  GRADIENT_CHANNEL_SATURATION);
-
-	obs_property_t *vector_gradient_type = obs_properties_add_list(
-		vector_blur, "vector_gradient_type", obs_module_text("BlurFilter.VectorBlur.GradientType"),
-		OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(vector_gradient_type, obs_module_text(GRADIENT_TYPE_SOBEL_LABEL),
-				  GRADIENT_TYPE_SOBEL);
-	obs_property_list_add_int(vector_gradient_type, obs_module_text(GRADIENT_TYPE_CENTRAL_LIMIT_DIFF_LABEL),
-				  GRADIENT_TYPE_CENTRAL_LIMIT_DIFF);
-	obs_property_list_add_int(vector_gradient_type, obs_module_text(GRADIENT_TYPE_FORWARD_DIFF_LABEL),
-				  GRADIENT_TYPE_FORWARD_DIFF);
-
-	p = obs_properties_add_float_slider(vector_blur, "vector_blur_amount",
-					    obs_module_text("BlurFilter.VectorBlur.Amount"), -100.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-
-	obs_properties_add_float_slider(vector_blur, "vector_blur_smoothing",
-					obs_module_text("BlurFilter.VectorBlur.Smoothing"), 0.0, 1000.0, 0.1);
-
-	obs_properties_add_group(props, "vector_group", obs_module_text("BlurFilter.VectorBlur"), OBS_GROUP_NORMAL,
-				 vector_blur);
-
-	obs_properties_add_float_slider(props, "temporal_current_weight", obs_module_text("BlurFilter.Temporal.Amount"),
-					0.0, 1.0, 0.01);
-
-	obs_property_t *clear_threshold =
-		obs_properties_add_float_slider(props, "temporal_clear_threshold",
-						obs_module_text("BlurFilter.Temporal.ClearThreshold"), 0.0, 100.0, 0.1);
-
-	obs_property_float_set_suffix(clear_threshold, "%");
-
-	p = obs_properties_add_float_slider(props, "pixelate_smoothing_pct",
-					    obs_module_text("BlurFilter.Pixelate.Smoothing"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-
-	p = obs_properties_add_float_slider(props, "pixelate_origin_x", obs_module_text("BlurFilter.Pixelate.Origin_X"),
-					    -6000.0, 6000.0, 0.1);
-	obs_property_float_set_suffix(p, "px");
-
-	p = obs_properties_add_float_slider(props, "pixelate_origin_y", obs_module_text("BlurFilter.Pixelate.Origin_Y"),
-					    -6000.0, 6000.0, 0.1);
-	obs_property_float_set_suffix(p, "px");
-
-	p = obs_properties_add_float_slider(props, "pixelate_rotation", obs_module_text("BlurFilter.Pixelate.Rotation"),
-					    -360.0, 360.0, 0.1);
-	obs_property_float_set_suffix(p, "deg");
-
-	obs_property_t *animate_p =
-		obs_properties_add_bool(props, "pixelate_animate", obs_module_text("BlurFilter.Pixelate.Animate"));
-
-	obs_property_set_modified_callback(animate_p, setting_pixelate_animate_modified);
-
-	p = obs_properties_add_float(props, "pixelate_time", obs_module_text("BlurFilter.Pixelate.Time"), 0.0,
-				     1000000.0, 0.01);
-	obs_property_float_set_suffix(p, "s");
-
-	obs_properties_add_float_slider(props, "pixelate_animation_speed",
-					obs_module_text("BlurFilter.Pixelate.AnimationSpeed"), 0.0, 1000.0, 0.1);
-
-	obs_properties_add_int_slider(props, "passes", obs_module_text("BlurFilter.Box.Passes"), 1, 5, 1);
-
-	p = obs_properties_add_float_slider(props, "kawase_passes", obs_module_text("BlurFilter.DualKawase.Passes"),
-					    0.0, 1025.0, 0.01);
-	obs_property_float_set_suffix(p, "px");
-
-	p = obs_properties_add_float_slider(props, "angle", obs_module_text("BlurFilter.Angle"), -360.0, 360.1, 0.1);
-	obs_property_float_set_suffix(p, "deg");
-
-	obs_properties_t *center_coords = obs_properties_create();
-
-	p = obs_properties_add_float_slider(center_coords, "center_x", obs_module_text("BlurFilter.Center.X"), -3840.0,
-					    7680.0, 1.0);
-	obs_property_float_set_suffix(p, "px");
-
-	p = obs_properties_add_float_slider(center_coords, "center_y", obs_module_text("BlurFilter.Center.Y"), -2160.0,
-					    4320.0, 1.0);
-	obs_property_float_set_suffix(p, "px");
-
-	p = obs_properties_add_float_slider(center_coords, "inactive_radius",
-					    obs_module_text("BlurFilter.Center.InactiveRadius"), 0.0, 2500.0, 1.0);
-	obs_property_float_set_suffix(p, "px");
-
-	obs_properties_add_group(props, "center_coordinate", obs_module_text("BlurFilter.CenterCoordinate"),
-				 OBS_GROUP_NORMAL, center_coords);
-
-	obs_properties_t *tilt_shift_bounds = obs_properties_create();
-	obs_properties_add_float_slider(tilt_shift_bounds, "tilt_shift_center",
-					obs_module_text("BlurFilter.TiltShift.Center"), 0.0, 1.0, 0.01);
-
-	p = obs_properties_add_float_slider(tilt_shift_bounds, "tilt_shift_angle",
-					    obs_module_text("BlurFilter.TiltShift.Angle"), -180.0, 181.0, 0.1);
-	obs_property_float_set_suffix(p, "deg");
-
-	obs_properties_add_float_slider(tilt_shift_bounds, "tilt_shift_width",
-					obs_module_text("BlurFilter.TiltShift.Width"), 0.0, 1.01, 0.01);
-
-	obs_properties_add_group(props, "tilt_shift_bounds", obs_module_text("BlurFilter.TiltShift"), OBS_GROUP_NORMAL,
-				 tilt_shift_bounds);
-
-	p = obs_properties_add_list(props, "background", obs_module_text("BlurFilter.Background"),
-				    OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(add_source_to_list, p);
-	obs_enum_scenes(add_source_to_list, p);
-	obs_property_list_insert_string(p, 0, obs_module_text("BlurFilter.Background.None"), "");
-
-	obs_property_t *effect_mask_list = obs_properties_add_list(props, "effect_mask",
-								   obs_module_text("BlurFilter.EffectMask"),
-								   OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-
-	obs_property_list_add_int(effect_mask_list, obs_module_text(EFFECT_MASK_TYPE_NONE_LABEL),
-				  EFFECT_MASK_TYPE_NONE);
-	obs_property_list_add_int(effect_mask_list, obs_module_text(EFFECT_MASK_TYPE_CROP_LABEL),
-				  EFFECT_MASK_TYPE_CROP);
-	obs_property_list_add_int(effect_mask_list, obs_module_text(EFFECT_MASK_TYPE_SOURCE_LABEL),
-				  EFFECT_MASK_TYPE_SOURCE);
-	obs_property_list_add_int(effect_mask_list, obs_module_text(EFFECT_MASK_TYPE_IMAGE_LABEL),
-				  EFFECT_MASK_TYPE_IMAGE);
-	obs_property_list_add_int(effect_mask_list, obs_module_text(EFFECT_MASK_TYPE_RECT_LABEL),
-				  EFFECT_MASK_TYPE_RECT);
-	obs_property_list_add_int(effect_mask_list, obs_module_text(EFFECT_MASK_TYPE_CIRCLE_LABEL),
-				  EFFECT_MASK_TYPE_CIRCLE);
-
-	obs_property_set_modified_callback(effect_mask_list, setting_effect_mask_modified);
-
-	obs_properties_t *effect_mask_circle = obs_properties_create();
-
-	obs_properties_add_float_slider(effect_mask_circle, "effect_mask_circle_center_x",
-					obs_module_text("BlurFilter.EffectMask.Circle.CenterX"), -500.01, 600.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_circle, "effect_mask_circle_center_y",
-					obs_module_text("BlurFilter.EffectMask.Circle.CenterY"), -500.01, 600.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_circle, "effect_mask_circle_radius",
-					obs_module_text("BlurFilter.EffectMask.Circle.Radius"), 0.0, 500.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_circle, "effect_mask_circle_feathering",
-					obs_module_text("BlurFilter.EffectMask.Circle.Feathering"), 0.0, 100.01, 0.01);
-
-	obs_properties_add_bool(effect_mask_circle, "effect_mask_circle_invert",
-				obs_module_text("BlurFilter.EffectMask.Invert"));
-
-	obs_properties_add_group(props, "effect_mask_circle", obs_module_text("BlurFilter.EffectMask.CircleParameters"),
-				 OBS_GROUP_NORMAL, effect_mask_circle);
-
-	obs_properties_t *effect_mask_rect = obs_properties_create();
-
-	obs_properties_add_float_slider(effect_mask_rect, "effect_mask_rect_center_x",
-					obs_module_text("BlurFilter.EffectMask.Rect.CenterX"), -500.01, 600.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_rect, "effect_mask_rect_center_y",
-					obs_module_text("BlurFilter.EffectMask.Rect.CenterY"), -500.01, 600.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_rect, "effect_mask_rect_width",
-					obs_module_text("BlurFilter.EffectMask.Rect.Width"), 0.0, 500.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_rect, "effect_mask_rect_height",
-					obs_module_text("BlurFilter.EffectMask.Rect.Height"), 0.0, 500.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_rect, "effect_mask_rect_corner_radius",
-					obs_module_text("BlurFilter.EffectMask.Rect.CornerRadius"), 0.0, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_rect, "effect_mask_rect_feathering",
-					obs_module_text("BlurFilter.EffectMask.Rect.Feathering"), 0.0, 100.01, 0.01);
-
-	obs_properties_add_bool(effect_mask_rect, "effect_mask_rect_invert",
-				obs_module_text("BlurFilter.EffectMask.Invert"));
-
-	obs_properties_add_group(props, "effect_mask_rect", obs_module_text("BlurFilter.EffectMask.RectParameters"),
-				 OBS_GROUP_NORMAL, effect_mask_rect);
-
-	obs_properties_t *effect_mask_source = obs_properties_create();
-
-	obs_properties_add_path(effect_mask_source, "effect_mask_source_file",
-				obs_module_text("BlurFilter.EffectMask.Source.File"), OBS_PATH_FILE,
-				"Textures (*.bmp *.tga *.png *.jpeg *.jpg *.gif);;", NULL);
-
-	obs_property_t *effect_mask_source_source = obs_properties_add_list(
-		effect_mask_source, "effect_mask_source_source", obs_module_text("BlurFilter.EffectMask.Source.Source"),
-		OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(add_source_to_list, effect_mask_source_source);
-	obs_enum_scenes(add_source_to_list, effect_mask_source_source);
-	obs_property_list_insert_string(effect_mask_source_source, 0,
-					obs_module_text("BlurFilter.EffectMask.Source.None"), "");
-
-	obs_property_t *effect_mask_source_filter_list = obs_properties_add_list(
-		effect_mask_source, "effect_mask_source_filter_list",
-		obs_module_text("BlurFilter.EffectMask.Source.Filter"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-
-	obs_property_list_add_int(effect_mask_source_filter_list,
-				  obs_module_text(EFFECT_MASK_SOURCE_FILTER_ALPHA_LABEL),
-				  EFFECT_MASK_SOURCE_FILTER_ALPHA);
-	obs_property_list_add_int(effect_mask_source_filter_list,
-				  obs_module_text(EFFECT_MASK_SOURCE_FILTER_GRAYSCALE_LABEL),
-				  EFFECT_MASK_SOURCE_FILTER_GRAYSCALE);
-	obs_property_list_add_int(effect_mask_source_filter_list,
-				  obs_module_text(EFFECT_MASK_SOURCE_FILTER_LUMINOSITY_LABEL),
-				  EFFECT_MASK_SOURCE_FILTER_LUMINOSITY);
-	obs_property_list_add_int(effect_mask_source_filter_list,
-				  obs_module_text(EFFECT_MASK_SOURCE_FILTER_SLIDERS_LABEL),
-				  EFFECT_MASK_SOURCE_FILTER_SLIDERS);
-
-	obs_property_set_modified_callback(effect_mask_source_filter_list, setting_effect_mask_source_filter_modified);
-
-	obs_properties_add_float_slider(effect_mask_source, "effect_mask_source_filter_red",
-					obs_module_text("BlurFilter.Channel.Red"), -100.01, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_source, "effect_mask_source_filter_green",
-					obs_module_text("BlurFilter.Channel.Green"), -100.01, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_source, "effect_mask_source_filter_blue",
-					obs_module_text("BlurFilter.Channel.Blue"), -100.01, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_source, "effect_mask_source_filter_alpha",
-					obs_module_text("BlurFilter.Channel.Alpha"), -100.01, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_source, "effect_mask_source_filter_multiplier",
-					obs_module_text("BlurFilter.EffectMask.Source.Multiplier"), -100.01, 100.01,
-					0.01);
-
-	obs_properties_add_bool(effect_mask_source, "effect_mask_source_invert",
-				obs_module_text("BlurFilter.EffectMask.Invert"));
-
-	obs_properties_add_group(props, "effect_mask_source", obs_module_text("BlurFilter.EffectMask.SourceParameters"),
-				 OBS_GROUP_NORMAL, effect_mask_source);
-
-	obs_properties_t *effect_mask_crop = obs_properties_create();
-
-	obs_properties_add_float_slider(effect_mask_crop, "effect_mask_crop_top",
-					obs_module_text("BlurFilter.EffectMask.Crop.Top"), 0.0, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_crop, "effect_mask_crop_bottom",
-					obs_module_text("BlurFilter.EffectMask.Crop.Bottom"), 0.0, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_crop, "effect_mask_crop_left",
-					obs_module_text("BlurFilter.EffectMask.Crop.Left"), 0.0, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_crop, "effect_mask_crop_right",
-					obs_module_text("BlurFilter.EffectMask.Crop.Right"), 0.0, 100.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_crop, "effect_mask_crop_corner_radius",
-					obs_module_text("BlurFilter.EffectMask.CornerRadius"), 0.0, 50.01, 0.01);
-
-	obs_properties_add_float_slider(effect_mask_crop, "effect_mask_crop_feathering",
-					obs_module_text("BlurFilter.EffectMask.Feathering"), 0.0, 100.01, 0.01);
-
-	obs_properties_add_bool(effect_mask_crop, "effect_mask_crop_invert",
-				obs_module_text("BlurFilter.EffectMask.Invert"));
-
-	obs_properties_add_group(props, "effect_mask_crop", obs_module_text("BlurFilter.EffectMask.CropParameters"),
-				 OBS_GROUP_NORMAL, effect_mask_crop);
-
-	return props;
+	obs_property_list_insert_string(p, 0, none_text ? obs_module_text(none_text) : "", "");
 }
 
-static bool setting_effect_mask_source_filter_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
-{
-	UNUSED_PARAMETER(p);
-	int source_filter_type = (int)obs_data_get_int(settings, "effect_mask_source_filter_list");
-	switch (source_filter_type) {
-	case EFFECT_MASK_SOURCE_FILTER_SLIDERS:
-		setting_visibility("effect_mask_source_filter_red", true, props);
-		setting_visibility("effect_mask_source_filter_green", true, props);
-		setting_visibility("effect_mask_source_filter_blue", true, props);
-		setting_visibility("effect_mask_source_filter_alpha", true, props);
-		break;
-	default:
-		setting_visibility("effect_mask_source_filter_red", false, props);
-		setting_visibility("effect_mask_source_filter_green", false, props);
-		setting_visibility("effect_mask_source_filter_blue", false, props);
-		setting_visibility("effect_mask_source_filter_alpha", false, props);
-		break;
-	}
-	return true;
-}
-
-static bool setting_pixelate_animate_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
-{
-	UNUSED_PARAMETER(p);
-	int pixelate_type = (int)obs_data_get_int(settings, "pixelate_type");
-	if (pixelate_type == PIXELATE_TYPE_VORONOI) {
-		bool animate = obs_data_get_bool(settings, "pixelate_animate");
-		setting_visibility("pixelate_time", !animate, props);
-		setting_visibility("pixelate_animation_speed", animate, props);
-	} else {
-		setting_visibility("pixelate_animate", false, props);
-		setting_visibility("pixelate_time", false, props);
-		setting_visibility("pixelate_animation_speed", false, props);
-	}
-
-	return true;
-}
-
-static bool setting_effect_mask_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
-{
-	UNUSED_PARAMETER(p);
-	int mask_type = (int)obs_data_get_int(settings, "effect_mask");
-	switch (mask_type) {
-	case EFFECT_MASK_TYPE_NONE:
-		setting_visibility("effect_mask_crop", false, props);
-		setting_visibility("effect_mask_source", false, props);
-		setting_visibility("effect_mask_circle", false, props);
-		setting_visibility("effect_mask_rect", false, props);
-		break;
-	case EFFECT_MASK_TYPE_CROP:
-		setting_visibility("effect_mask_crop", true, props);
-		setting_visibility("effect_mask_source", false, props);
-		setting_visibility("effect_mask_circle", false, props);
-		setting_visibility("effect_mask_rect", false, props);
-		break;
-	case EFFECT_MASK_TYPE_CIRCLE:
-		setting_visibility("effect_mask_crop", false, props);
-		setting_visibility("effect_mask_source", false, props);
-		setting_visibility("effect_mask_circle", true, props);
-		setting_visibility("effect_mask_rect", false, props);
-		break;
-	case EFFECT_MASK_TYPE_RECT:
-		setting_visibility("effect_mask_crop", false, props);
-		setting_visibility("effect_mask_source", false, props);
-		setting_visibility("effect_mask_circle", false, props);
-		setting_visibility("effect_mask_rect", true, props);
-		break;
-	case EFFECT_MASK_TYPE_SOURCE:
-		setting_visibility("effect_mask_crop", false, props);
-		setting_visibility("effect_mask_source", true, props);
-		setting_visibility("effect_mask_circle", false, props);
-		setting_visibility("effect_mask_rect", false, props);
-		setting_visibility("effect_mask_source_file", false, props);
-		setting_visibility("effect_mask_source_source", true, props);
-		{
-			obs_property_t *prop = obs_properties_get(props, "effect_mask_source");
-			obs_property_set_description(prop, obs_module_text("BlurFilter.EffectMask.SourceParameters"));
-		}
-		break;
-	case EFFECT_MASK_TYPE_IMAGE:
-		setting_visibility("effect_mask_crop", false, props);
-		setting_visibility("effect_mask_source", true, props);
-		setting_visibility("effect_mask_circle", false, props);
-		setting_visibility("effect_mask_rect", false, props);
-		setting_visibility("effect_mask_source_file", true, props);
-		setting_visibility("effect_mask_source_source", false, props);
-		{
-			obs_property_t *prop = obs_properties_get(props, "effect_mask_source");
-			obs_property_set_description(prop, obs_module_text("BlurFilter.EffectMask.ImageParameters"));
-		}
-		break;
-	}
-	return true;
-}
-
-static bool setting_blur_algorithm_modified(void *data, obs_properties_t *props, obs_property_t *p,
-					    obs_data_t *settings)
-{
-	UNUSED_PARAMETER(p);
-	UNUSED_PARAMETER(data);
-	int blur_algorithm = (int)obs_data_get_int(settings, "blur_algorithm");
-	switch (blur_algorithm) {
-	case ALGO_GAUSSIAN:
-		setting_visibility("radius", true, props);
-		setting_visibility("temporal_current_weight", false, props);
-		setting_visibility("temporal_clear_threshold", false, props);
-		setting_visibility("passes", false, props);
-		setting_visibility("kawase_passes", false, props);
-		setting_visibility("blur_type", true, props);
-		setting_visibility("pixelate_type", false, props);
-		setting_visibility("pixelate_smoothing_pct", false, props);
-		setting_visibility("pixelate_rotation", false, props);
-		setting_visibility("pixelate_origin_x", false, props);
-		setting_visibility("pixelate_origin_y", false, props);
-		setting_visibility("pixelate_animate", false, props);
-		setting_visibility("pixelate_time", false, props);
-		setting_visibility("pixelate_animation_speed", false, props);
-
-		set_blur_radius_settings(obs_module_text("BlurFilter.Radius"), 0.0f, 80.01f, 0.1f, props);
-		set_gaussian_blur_types(props);
-		if (obs_data_get_int(settings, "blur_type") == TYPE_DEPTH) {
-			obs_data_set_int(settings, "blur_type", TYPE_AREA);
-			settings_blur_area(props, settings);
-		}
-		break;
-	case ALGO_BOX:
-		setting_visibility("radius", true, props);
-		setting_visibility("temporal_current_weight", false, props);
-		setting_visibility("temporal_clear_threshold", false, props);
-		setting_visibility("kawase_passes", false, props);
-		setting_visibility("passes", true, props);
-		setting_visibility("blur_type", true, props);
-		setting_visibility("pixelate_type", false, props);
-		setting_visibility("pixelate_smoothing_pct", false, props);
-		setting_visibility("pixelate_rotation", false, props);
-		setting_visibility("pixelate_origin_x", false, props);
-		setting_visibility("pixelate_origin_y", false, props);
-		setting_visibility("pixelate_animate", false, props);
-		setting_visibility("pixelate_time", false, props);
-		setting_visibility("pixelate_animation_speed", false, props);
-
-		set_blur_radius_settings(obs_module_text("BlurFilter.Radius"), 0.0f, 100.01f, 0.1f, props);
-		set_box_blur_types(props);
-		if (obs_data_get_int(settings, "blur_type") == TYPE_DEPTH) {
-			obs_data_set_int(settings, "blur_type", TYPE_AREA);
-			settings_blur_area(props, settings);
-		}
-		break;
-	case ALGO_DUAL_KAWASE:
-		setting_visibility("radius", false, props);
-		setting_visibility("temporal_current_weight", false, props);
-		setting_visibility("temporal_clear_threshold", false, props);
-		setting_visibility("passes", false, props);
-		setting_visibility("kawase_passes", true, props);
-		setting_visibility("blur_type", false, props);
-		setting_visibility("pixelate_type", false, props);
-		setting_visibility("pixelate_smoothing_pct", false, props);
-		setting_visibility("pixelate_rotation", false, props);
-		setting_visibility("pixelate_origin_x", false, props);
-		setting_visibility("pixelate_origin_y", false, props);
-		setting_visibility("pixelate_animate", false, props);
-		setting_visibility("pixelate_time", false, props);
-		setting_visibility("pixelate_animation_speed", false, props);
-		set_dual_kawase_blur_types(props);
-		obs_data_set_int(settings, "blur_type", TYPE_AREA);
-		settings_blur_area(props, settings);
-		break;
-	case ALGO_PIXELATE:
-		setting_visibility("radius", true, props);
-		setting_visibility("temporal_current_weight", false, props);
-		setting_visibility("temporal_clear_threshold", false, props);
-		setting_visibility("passes", false, props);
-		setting_visibility("kawase_passes", false, props);
-		setting_visibility("blur_type", false, props);
-		setting_visibility("pixelate_type", true, props);
-		setting_visibility("pixelate_smoothing_pct", true, props);
-		setting_visibility("pixelate_rotation", true, props);
-		setting_visibility("pixelate_origin_x", true, props);
-		setting_visibility("pixelate_origin_y", true, props);
-		setting_visibility("pixelate_animate", true, props);
-		setting_visibility("pixelate_time", true, props);
-		setting_visibility("pixelate_animation_speed", true, props);
-		set_blur_radius_settings(obs_module_text("BlurFilter.Pixelate.PixelSize"), 1.0f, 1024.01f, 0.1f, props);
-		set_pixelate_blur_types(props);
-		obs_data_set_int(settings, "blur_type", TYPE_AREA);
-		settings_blur_area(props, settings);
-		setting_pixelate_animate_modified(props, p, settings);
-		break;
-	case ALGO_TEMPORAL:
-		setting_visibility("radius", false, props);
-		setting_visibility("temporal_current_weight", true, props);
-		setting_visibility("temporal_clear_threshold", true, props);
-		setting_visibility("kawase_passes", false, props);
-		setting_visibility("passes", false, props);
-		setting_visibility("blur_type", false, props);
-		setting_visibility("pixelate_type", false, props);
-		setting_visibility("pixelate_smoothing_pct", false, props);
-		setting_visibility("pixelate_rotation", false, props);
-		setting_visibility("pixelate_origin_x", false, props);
-		setting_visibility("pixelate_origin_y", false, props);
-		setting_visibility("pixelate_animate", false, props);
-		setting_visibility("pixelate_time", false, props);
-		setting_visibility("pixelate_animation_speed", false, props);
-		break;
-	case ALGO_LENS:
-	case ALGO_FROSTED: {
-		const bool lens = blur_algorithm == ALGO_LENS;
-		setting_visibility("radius", true, props);
-		setting_visibility("temporal_current_weight", false, props);
-		setting_visibility("temporal_clear_threshold", false, props);
-		setting_visibility("passes", false, props);
-		setting_visibility("kawase_passes", false, props);
-		setting_visibility("blur_type", lens, props);
-		setting_visibility("pixelate_type", false, props);
-		setting_visibility("pixelate_smoothing_pct", false, props);
-		setting_visibility("pixelate_rotation", false, props);
-		setting_visibility("pixelate_origin_x", false, props);
-		setting_visibility("pixelate_origin_y", false, props);
-		setting_visibility("pixelate_animate", false, props);
-		setting_visibility("pixelate_time", false, props);
-		setting_visibility("pixelate_animation_speed", false, props);
-		set_blur_radius_settings(obs_module_text("BlurFilter.Radius"), 0.0f, lens ? 150.01f : 100.01f, 0.1f,
-					 props);
-		const long long type = obs_data_get_int(settings, "blur_type");
-		if (lens) {
-			set_lens_blur_types(props);
-			if (type != TYPE_DEPTH && type != TYPE_AREA)
-				obs_data_set_int(settings, "blur_type", TYPE_AREA);
-		} else {
-			set_frosted_blur_types(props);
-			obs_data_set_int(settings, "blur_type", TYPE_AREA);
-		}
-		if (obs_data_get_int(settings, "blur_type") == TYPE_DEPTH)
-			settings_blur_depth(props);
-		else
-			settings_blur_area(props, settings);
-		break;
-	}
-	}
-	lens_frost_visibility(props, settings);
-	return true;
-}
-
-static bool setting_blur_types_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
-{
-	UNUSED_PARAMETER(p);
-	//UNUSED_PARAMETER(data);
-	blur_filter_data_t *filter = data;
-	int blur_type = (int)obs_data_get_int(settings, "blur_type");
-	if (blur_type == TYPE_AREA) {
-		settings_blur_area(props, settings);
-	} else if (blur_type == TYPE_DIRECTIONAL) {
-		settings_blur_directional(props);
-	} else if (blur_type == TYPE_ZOOM) {
-		settings_blur_zoom(props);
-	} else if (blur_type == TYPE_MOTION) {
-		settings_blur_directional(props);
-	} else if (blur_type == TYPE_TILTSHIFT) {
-		settings_blur_tilt_shift(props);
-	} else if (blur_type == TYPE_VECTOR) {
-		settings_blur_vector(props, filter);
-	} else if (blur_type == TYPE_DEPTH) {
-		settings_blur_depth(props);
-	}
-	lens_frost_visibility(props, settings);
-	return true;
-}
-
-static void set_blur_radius_settings(const char *name, float min_val, float max_val, float step_size,
-				     obs_properties_t *props)
+static void set_blur_radius_settings(obs_properties_t *props, const char *text, float min_val, float max_val)
 {
 	obs_property_t *p = obs_properties_get(props, "radius");
-	obs_property_set_description(p, name);
-	obs_property_float_set_limits(p, (double)min_val, (double)max_val, (double)step_size);
+	obs_property_set_description(p, obs_module_text(text));
+	obs_property_float_set_limits(p, (double)min_val, (double)max_val, (double)0.1f);
 }
 
-static bool settings_blur_area(obs_properties_t *props, obs_data_t *settings)
+static const char *const blur_type_labels[] = {
+	[TYPE_AREA] = TYPE_AREA_LABEL,           [TYPE_DIRECTIONAL] = TYPE_DIRECTIONAL_LABEL,
+	[TYPE_ZOOM] = TYPE_ZOOM_LABEL,           [TYPE_MOTION] = TYPE_MOTION_LABEL,
+	[TYPE_TILTSHIFT] = TYPE_TILTSHIFT_LABEL, [TYPE_VECTOR] = TYPE_VECTOR_LABEL,
+	[TYPE_DEPTH] = TYPE_DEPTH_LABEL,
+};
+
+// Offers `types` in the blur type list, falling back to an area blur if the
+// selected type is not among them.
+static void set_blur_types(obs_properties_t *props, obs_data_t *settings, const int *types, size_t count)
 {
-	int algorithm = (int)obs_data_get_int(settings, "blur_algorithm");
-	setting_visibility("radius", algorithm != ALGO_DUAL_KAWASE, props);
-	setting_visibility("angle", false, props);
-	setting_visibility("center_coordinate", false, props);
-	setting_visibility("background", true, props);
-	setting_visibility("tilt_shift_bounds", false, props);
-	setting_visibility("vector_group", false, props);
-	return true;
+	obs_property_t *p = obs_properties_get(props, "blur_type");
+	obs_property_list_clear(p);
+	const long long type = obs_data_get_int(settings, "blur_type");
+	bool offered = false;
+	for (size_t i = 0; i < count; i++) {
+		obs_property_list_add_int(p, obs_module_text(blur_type_labels[types[i]]), types[i]);
+		offered |= type == types[i];
+	}
+	if (!offered)
+		obs_data_set_int(settings, "blur_type", TYPE_AREA);
 }
 
-static bool settings_blur_directional(obs_properties_t *props)
-{
-	setting_visibility("radius", true, props);
-	setting_visibility("angle", true, props);
-	setting_visibility("center_coordinate", false, props);
-	setting_visibility("background", true, props);
-	setting_visibility("tilt_shift_bounds", false, props);
-	setting_visibility("vector_group", false, props);
-	return true;
-}
+#define SET_BLUR_TYPES(props, settings, types) set_blur_types(props, settings, types, OBS_COUNTOF(types))
 
-static bool settings_blur_zoom(obs_properties_t *props)
-{
-	setting_visibility("radius", true, props);
-	setting_visibility("angle", false, props);
-	setting_visibility("center_coordinate", true, props);
-	setting_visibility("background", true, props);
-	setting_visibility("tilt_shift_bounds", false, props);
-	setting_visibility("vector_group", false, props);
-	return true;
-}
-
-static bool settings_blur_tilt_shift(obs_properties_t *props)
-{
-	setting_visibility("radius", true, props);
-	setting_visibility("angle", false, props);
-	setting_visibility("center_coordinate", false, props);
-	setting_visibility("background", true, props);
-	setting_visibility("tilt_shift_bounds", true, props);
-	setting_visibility("vector_group", false, props);
-	return true;
-}
-
-static bool settings_blur_vector(obs_properties_t *props, blur_filter_data_t *filter)
-{
-	setting_visibility("radius", false, props);
-	setting_visibility("angle", false, props);
-	setting_visibility("center_coordinate", false, props);
-	setting_visibility("background", true, props);
-	setting_visibility("tilt_shift_bounds", false, props);
-	setting_visibility("vector_group", true, props);
-	UNUSED_PARAMETER(filter);
-	return true;
-}
-
-static bool settings_blur_depth(obs_properties_t *props)
-{
-	setting_visibility("radius", true, props);
-	setting_visibility("angle", false, props);
-	setting_visibility("center_coordinate", false, props);
-	setting_visibility("background", true, props);
-	setting_visibility("tilt_shift_bounds", false, props);
-	setting_visibility("vector_group", false, props);
-	return true;
-}
-
-// Visibility of the lens, depth and frosted glass settings, which depend on
-// the algorithm, the blur type and their own options.
-static void lens_frost_visibility(obs_properties_t *props, obs_data_t *settings)
+// Shows only the settings that apply to the selected algorithm, blur type,
+// effect mask and options.
+static void refresh_visibility(obs_properties_t *props, obs_data_t *settings)
 {
 	const long long algorithm = obs_data_get_int(settings, "blur_algorithm");
-	const bool lens = algorithm == ALGO_LENS;
-	const bool depth = lens && obs_data_get_int(settings, "blur_type") == TYPE_DEPTH;
+	const bool typed = algorithm == ALGO_GAUSSIAN || algorithm == ALGO_BOX || algorithm == ALGO_LENS;
+	const long long type = typed ? obs_data_get_int(settings, "blur_type") : TYPE_AREA;
+	const bool temporal = algorithm == ALGO_TEMPORAL;
 
+	setting_visibility("blur_type", typed, props);
+	setting_visibility("radius", type != TYPE_VECTOR && algorithm != ALGO_DUAL_KAWASE && !temporal, props);
+	setting_visibility("temporal_current_weight", temporal, props);
+	setting_visibility("temporal_clear_threshold", temporal, props);
+	setting_visibility("passes", algorithm == ALGO_BOX, props);
+	setting_visibility("kawase_passes", algorithm == ALGO_DUAL_KAWASE, props);
+	setting_visibility("angle", type == TYPE_DIRECTIONAL || type == TYPE_MOTION, props);
+	setting_visibility("center_coordinate", type == TYPE_ZOOM, props);
+	setting_visibility("tilt_shift_bounds", type == TYPE_TILTSHIFT, props);
+	setting_visibility("vector_group", type == TYPE_VECTOR, props);
+
+	// Pixelate (time/animation only apply to the voronoi pattern)
+	static const char *const pixelate_props[] = {"pixelate_type", "pixelate_smoothing_pct", "pixelate_rotation",
+						     "pixelate_origin_x", "pixelate_origin_y"};
+	const bool pixelate = algorithm == ALGO_PIXELATE;
+	for (size_t i = 0; i < OBS_COUNTOF(pixelate_props); i++)
+		setting_visibility(pixelate_props[i], pixelate, props);
+	const bool voronoi = pixelate && obs_data_get_int(settings, "pixelate_type") == PIXELATE_TYPE_VORONOI;
+	const bool animate = obs_data_get_bool(settings, "pixelate_animate");
+	setting_visibility("pixelate_animate", voronoi, props);
+	setting_visibility("pixelate_time", voronoi && !animate, props);
+	setting_visibility("pixelate_animation_speed", voronoi && animate, props);
+
+	// Lens, depth and frosted glass
+	const bool lens = algorithm == ALGO_LENS;
+	const bool depth = lens && type == TYPE_DEPTH;
 	setting_visibility("lens_group", lens, props);
 	setting_visibility("depth_group", depth, props);
 	setting_visibility("frost_group", algorithm == ALGO_FROSTED, props);
@@ -1864,13 +1184,318 @@ static void lens_frost_visibility(obs_properties_t *props, obs_data_t *settings)
 	const bool tint = obs_data_get_bool(settings, "frost_tint");
 	setting_visibility("frost_tint_color", tint, props);
 	setting_visibility("frost_tint_amount", tint, props);
+
+	// Effect mask
+	const long long mask = obs_data_get_int(settings, "effect_mask");
+	const bool mask_source = mask == EFFECT_MASK_TYPE_SOURCE;
+	const bool mask_image = mask == EFFECT_MASK_TYPE_IMAGE;
+	setting_visibility("effect_mask_crop", mask == EFFECT_MASK_TYPE_CROP, props);
+	setting_visibility("effect_mask_source", mask_source || mask_image, props);
+	setting_visibility("effect_mask_circle", mask == EFFECT_MASK_TYPE_CIRCLE, props);
+	setting_visibility("effect_mask_rect", mask == EFFECT_MASK_TYPE_RECT, props);
+	if (mask_source || mask_image) {
+		setting_visibility("effect_mask_source_file", mask_image, props);
+		setting_visibility("effect_mask_source_source", mask_source, props);
+		obs_property_set_description(obs_properties_get(props, "effect_mask_source"),
+					     obs_module_text(mask_image ? "BlurFilter.EffectMask.ImageParameters"
+									: "BlurFilter.EffectMask.SourceParameters"));
+	}
+
+	const bool sliders = obs_data_get_int(settings, "effect_mask_source_filter_list") ==
+			     EFFECT_MASK_SOURCE_FILTER_SLIDERS;
+	setting_visibility("effect_mask_source_filter_red", sliders, props);
+	setting_visibility("effect_mask_source_filter_green", sliders, props);
+	setting_visibility("effect_mask_source_filter_blue", sliders, props);
+	setting_visibility("effect_mask_source_filter_alpha", sliders, props);
 }
 
-static bool setting_lens_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
+static bool setting_visibility_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(p);
-	lens_frost_visibility(props, settings);
+	refresh_visibility(props, settings);
 	return true;
+}
+
+// Offers the blur types and radius range of the selected algorithm.
+static bool setting_blur_algorithm_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
+{
+	static const int gaussian_types[] = {TYPE_AREA, TYPE_DIRECTIONAL, TYPE_ZOOM, TYPE_MOTION, TYPE_VECTOR};
+	static const int box_types[] = {TYPE_AREA, TYPE_DIRECTIONAL, TYPE_ZOOM, TYPE_TILTSHIFT};
+	static const int lens_types[] = {TYPE_AREA, TYPE_DEPTH};
+	static const int area_types[] = {TYPE_AREA};
+
+	switch (obs_data_get_int(settings, "blur_algorithm")) {
+	case ALGO_GAUSSIAN:
+		set_blur_radius_settings(props, "BlurFilter.Radius", 0.0f, 80.01f);
+		SET_BLUR_TYPES(props, settings, gaussian_types);
+		break;
+	case ALGO_BOX:
+		set_blur_radius_settings(props, "BlurFilter.Radius", 0.0f, 100.01f);
+		SET_BLUR_TYPES(props, settings, box_types);
+		break;
+	case ALGO_DUAL_KAWASE:
+		SET_BLUR_TYPES(props, settings, area_types);
+		break;
+	case ALGO_PIXELATE:
+		set_blur_radius_settings(props, "BlurFilter.Pixelate.PixelSize", 1.0f, 1024.01f);
+		SET_BLUR_TYPES(props, settings, area_types);
+		break;
+	case ALGO_LENS:
+		set_blur_radius_settings(props, "BlurFilter.Radius", 0.0f, 150.01f);
+		SET_BLUR_TYPES(props, settings, lens_types);
+		break;
+	case ALGO_FROSTED:
+		set_blur_radius_settings(props, "BlurFilter.Radius", 0.0f, 100.01f);
+		SET_BLUR_TYPES(props, settings, area_types);
+		break;
+	}
+	return setting_visibility_modified(props, p, settings);
+}
+
+static obs_properties_t *blur_filter_properties(void *data)
+{
+	UNUSED_PARAMETER(data);
+	obs_properties_t *props = obs_properties_create();
+
+	static const struct list_item algorithms[] = {
+		{ALGO_GAUSSIAN_LABEL, ALGO_GAUSSIAN},       {ALGO_BOX_LABEL, ALGO_BOX},
+		{ALGO_DUAL_KAWASE_LABEL, ALGO_DUAL_KAWASE}, {ALGO_PIXELATE_LABEL, ALGO_PIXELATE},
+		{ALGO_TEMPORAL_LABEL, ALGO_TEMPORAL},       {ALGO_LENS_LABEL, ALGO_LENS},
+		{ALGO_FROSTED_LABEL, ALGO_FROSTED},
+	};
+	obs_property_t *p = ADD_LIST(props, "blur_algorithm", "BlurFilter.BlurAlgorithm", algorithms);
+	obs_property_set_modified_callback(p, setting_blur_algorithm_modified);
+
+	static const struct list_item types[] = {
+		{TYPE_AREA_LABEL, TYPE_AREA},           {TYPE_DIRECTIONAL_LABEL, TYPE_DIRECTIONAL},
+		{TYPE_ZOOM_LABEL, TYPE_ZOOM},           {TYPE_MOTION_LABEL, TYPE_MOTION},
+		{TYPE_TILTSHIFT_LABEL, TYPE_TILTSHIFT},
+	};
+	p = ADD_LIST(props, "blur_type", "BlurFilter.BlurType", types);
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+
+	static const struct list_item pixelate_types[] = {
+		{PIXELATE_TYPE_SQUARE_LABEL, PIXELATE_TYPE_SQUARE},
+		{PIXELATE_TYPE_HEXAGONAL_LABEL, PIXELATE_TYPE_HEXAGONAL},
+		{PIXELATE_TYPE_CIRCLE_LABEL, PIXELATE_TYPE_CIRCLE},
+		{PIXELATE_TYPE_TRIANGLE_LABEL, PIXELATE_TYPE_TRIANGLE},
+		{PIXELATE_TYPE_VORONOI_LABEL, PIXELATE_TYPE_VORONOI},
+		{PIXELATE_TYPE_RHOMBOID_LABEL, PIXELATE_TYPE_RHOMBOID},
+		{PIXELATE_TYPE_TRIAKIS_LABEL, PIXELATE_TYPE_TRIAKIS},
+	};
+	p = ADD_LIST(props, "pixelate_type", "BlurFilter.PixelateType", pixelate_types);
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+
+	add_slider(props, "radius", "BlurFilter.Radius", 0.0, 80.1, 0.1, "px");
+
+	// Lens (bokeh) aperture
+	obs_properties_t *lens = obs_properties_create();
+	static const struct list_item lens_shapes[] = {
+		{"BlurFilter.Lens.Shape.Circle", LENS_SHAPE_CIRCLE},
+		{"BlurFilter.Lens.Shape.Hexagon", LENS_SHAPE_HEXAGON},
+		{"BlurFilter.Lens.Shape.Octagon", LENS_SHAPE_OCTAGON},
+		{"BlurFilter.Lens.Shape.Polygon", LENS_SHAPE_POLYGON},
+	};
+	p = ADD_LIST(lens, "lens_shape", "BlurFilter.Lens.Shape", lens_shapes);
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+	obs_properties_add_int_slider(lens, "lens_blades", obs_module_text("BlurFilter.Lens.Blades"), 3, 16, 1);
+	add_slider(lens, "lens_rotation", "BlurFilter.Lens.Rotation", -180.0, 180.0, 0.1, "deg");
+	add_slider(lens, "lens_roundness", "BlurFilter.Lens.Roundness", 0.0, 100.0, 0.1, "%");
+	static const struct list_item lens_qualities[] = {
+		{"BlurFilter.Lens.Quality.Draft", LENS_QUALITY_DRAFT},
+		{"BlurFilter.Lens.Quality.Normal", LENS_QUALITY_NORMAL},
+		{"BlurFilter.Lens.Quality.High", LENS_QUALITY_HIGH},
+		{"BlurFilter.Lens.Quality.Ultra", LENS_QUALITY_ULTRA},
+	};
+	ADD_LIST(lens, "lens_quality", "BlurFilter.Lens.Quality", lens_qualities);
+	p = obs_properties_add_bool(lens, "lens_highlights", obs_module_text("BlurFilter.Lens.Highlights"));
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+	add_slider(lens, "lens_highlight_threshold", "BlurFilter.Lens.HighlightThreshold", 0.0, 100.0, 0.1, "%");
+	add_slider(lens, "lens_highlight_gain", "BlurFilter.Lens.HighlightGain", 0.0, 200.0, 0.1, NULL);
+	obs_properties_add_group(props, "lens_group", obs_module_text("BlurFilter.Lens"), OBS_GROUP_NORMAL, lens);
+
+	// Depth map
+	obs_properties_t *depth = obs_properties_create();
+	static const struct list_item depth_maps[] = {
+		{"BlurFilter.Depth.Map.Luminance", DEPTH_MAP_LUMINANCE},
+		{"BlurFilter.Depth.Map.Alpha", DEPTH_MAP_ALPHA},
+		{"BlurFilter.Depth.Map.EffectMask", DEPTH_MAP_EFFECT_MASK},
+	};
+	p = ADD_LIST(depth, "depth_map", "BlurFilter.Depth.Map", depth_maps);
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+	add_source_list(depth, "depth_source", "BlurFilter.Depth.Source", "BlurFilter.Background.None");
+	obs_properties_add_bool(depth, "depth_invert", obs_module_text("BlurFilter.Depth.Invert"));
+	static const struct list_item focus_modes[] = {
+		{"BlurFilter.Depth.FocusMode.Distance", DEPTH_FOCUS_DISTANCE},
+		{"BlurFilter.Depth.FocusMode.Point", DEPTH_FOCUS_POINT},
+	};
+	p = ADD_LIST(depth, "depth_focus_mode", "BlurFilter.Depth.FocusMode", focus_modes);
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+	add_slider(depth, "depth_focus_distance", "BlurFilter.Depth.FocusDistance", 0.0, 100.0, 0.1, "%");
+	add_slider(depth, "depth_focus_x", "BlurFilter.Depth.FocusX", 0.0, 100.0, 0.1, "%");
+	add_slider(depth, "depth_focus_y", "BlurFilter.Depth.FocusY", 0.0, 100.0, 0.1, "%");
+	add_slider(depth, "depth_focus_range", "BlurFilter.Depth.FocusRange", 0.0, 100.0, 0.1, "%");
+	add_slider(depth, "depth_focus_falloff", "BlurFilter.Depth.FocusFalloff", 0.1, 100.0, 0.1, "%");
+	obs_properties_add_group(props, "depth_group", obs_module_text("BlurFilter.Depth"), OBS_GROUP_NORMAL, depth);
+
+	// Frosted glass
+	obs_properties_t *frost = obs_properties_create();
+	static const struct list_item frost_styles[] = {
+		{"BlurFilter.Frost.Style.Frosted", FROST_STYLE_FROSTED},
+		{"BlurFilter.Frost.Style.Ribbed", FROST_STYLE_RIBBED},
+		{"BlurFilter.Frost.Style.Pebbled", FROST_STYLE_PEBBLED},
+		{"BlurFilter.Frost.Style.Rippled", FROST_STYLE_RIPPLED},
+	};
+	ADD_LIST(frost, "frost_style", "BlurFilter.Frost.Style", frost_styles);
+	add_slider(frost, "frost_grain", "BlurFilter.Frost.Grain", 0.5, 200.0, 0.1, "px");
+	add_slider(frost, "frost_amount", "BlurFilter.Frost.Amount", 0.0, 200.0, 0.1, "px");
+	add_slider(frost, "frost_angle", "BlurFilter.Frost.Angle", -180.0, 180.0, 0.1, "deg");
+	p = obs_properties_add_bool(frost, "frost_tint", obs_module_text("BlurFilter.Frost.Tint"));
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+	obs_properties_add_color(frost, "frost_tint_color", obs_module_text("BlurFilter.Frost.TintColor"));
+	add_slider(frost, "frost_tint_amount", "BlurFilter.Frost.TintAmount", 0.0, 100.0, 0.1, "%");
+	obs_properties_add_group(props, "frost_group", obs_module_text("BlurFilter.Frost"), OBS_GROUP_NORMAL, frost);
+
+	// Vector blur
+	obs_properties_t *vector_blur = obs_properties_create();
+	add_source_list(vector_blur, "vector_source", "BlurFilter.VectorBlur.Source", NULL);
+	static const struct list_item vector_channels[] = {
+		{GRADIENT_CHANNEL_RED_LABEL, GRADIENT_CHANNEL_RED},
+		{GRADIENT_CHANNEL_GREEN_LABEL, GRADIENT_CHANNEL_GREEN},
+		{GRADIENT_CHANNEL_BLUE_LABEL, GRADIENT_CHANNEL_BLUE},
+		{GRADIENT_CHANNEL_ALPHA_LABEL, GRADIENT_CHANNEL_ALPHA},
+		{GRADIENT_CHANNEL_LUMINANCE_LABEL, GRADIENT_CHANNEL_LUMINANCE},
+		{GRADIENT_CHANNEL_SATURATION_LABEL, GRADIENT_CHANNEL_SATURATION},
+	};
+	ADD_LIST(vector_blur, "vector_blur_channel", "BlurFilter.VectorBlur.Channel", vector_channels);
+	static const struct list_item gradient_types[] = {
+		{GRADIENT_TYPE_SOBEL_LABEL, GRADIENT_TYPE_SOBEL},
+		{GRADIENT_TYPE_CENTRAL_LIMIT_DIFF_LABEL, GRADIENT_TYPE_CENTRAL_LIMIT_DIFF},
+		{GRADIENT_TYPE_FORWARD_DIFF_LABEL, GRADIENT_TYPE_FORWARD_DIFF},
+	};
+	ADD_LIST(vector_blur, "vector_gradient_type", "BlurFilter.VectorBlur.GradientType", gradient_types);
+	add_slider(vector_blur, "vector_blur_amount", "BlurFilter.VectorBlur.Amount", -100.0, 100.0, 0.1, "%");
+	add_slider(vector_blur, "vector_blur_smoothing", "BlurFilter.VectorBlur.Smoothing", 0.0, 1000.0, 0.1, NULL);
+	obs_properties_add_group(props, "vector_group", obs_module_text("BlurFilter.VectorBlur"), OBS_GROUP_NORMAL,
+				 vector_blur);
+
+	add_slider(props, "temporal_current_weight", "BlurFilter.Temporal.Amount", 0.0, 1.0, 0.01, NULL);
+	add_slider(props, "temporal_clear_threshold", "BlurFilter.Temporal.ClearThreshold", 0.0, 100.0, 0.1, "%");
+
+	add_slider(props, "pixelate_smoothing_pct", "BlurFilter.Pixelate.Smoothing", 0.0, 100.0, 0.1, "%");
+	add_slider(props, "pixelate_origin_x", "BlurFilter.Pixelate.Origin_X", -6000.0, 6000.0, 0.1, "px");
+	add_slider(props, "pixelate_origin_y", "BlurFilter.Pixelate.Origin_Y", -6000.0, 6000.0, 0.1, "px");
+	add_slider(props, "pixelate_rotation", "BlurFilter.Pixelate.Rotation", -360.0, 360.0, 0.1, "deg");
+	p = obs_properties_add_bool(props, "pixelate_animate", obs_module_text("BlurFilter.Pixelate.Animate"));
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+	p = obs_properties_add_float(props, "pixelate_time", obs_module_text("BlurFilter.Pixelate.Time"), 0.0,
+				     1000000.0, 0.01);
+	obs_property_float_set_suffix(p, "s");
+	add_slider(props, "pixelate_animation_speed", "BlurFilter.Pixelate.AnimationSpeed", 0.0, 1000.0, 0.1, NULL);
+
+	obs_properties_add_int_slider(props, "passes", obs_module_text("BlurFilter.Box.Passes"), 1, 5, 1);
+	add_slider(props, "kawase_passes", "BlurFilter.DualKawase.Passes", 0.0, 1025.0, 0.01, "px");
+	add_slider(props, "angle", "BlurFilter.Angle", -360.0, 360.1, 0.1, "deg");
+
+	obs_properties_t *center_coords = obs_properties_create();
+	add_slider(center_coords, "center_x", "BlurFilter.Center.X", -3840.0, 7680.0, 1.0, "px");
+	add_slider(center_coords, "center_y", "BlurFilter.Center.Y", -2160.0, 4320.0, 1.0, "px");
+	add_slider(center_coords, "inactive_radius", "BlurFilter.Center.InactiveRadius", 0.0, 2500.0, 1.0, "px");
+	obs_properties_add_group(props, "center_coordinate", obs_module_text("BlurFilter.CenterCoordinate"),
+				 OBS_GROUP_NORMAL, center_coords);
+
+	obs_properties_t *tilt_shift_bounds = obs_properties_create();
+	add_slider(tilt_shift_bounds, "tilt_shift_center", "BlurFilter.TiltShift.Center", 0.0, 1.0, 0.01, NULL);
+	add_slider(tilt_shift_bounds, "tilt_shift_angle", "BlurFilter.TiltShift.Angle", -180.0, 181.0, 0.1, "deg");
+	add_slider(tilt_shift_bounds, "tilt_shift_width", "BlurFilter.TiltShift.Width", 0.0, 1.01, 0.01, NULL);
+	obs_properties_add_group(props, "tilt_shift_bounds", obs_module_text("BlurFilter.TiltShift"), OBS_GROUP_NORMAL,
+				 tilt_shift_bounds);
+
+	add_source_list(props, "background", "BlurFilter.Background", "BlurFilter.Background.None");
+
+	static const struct list_item effect_masks[] = {
+		{EFFECT_MASK_TYPE_NONE_LABEL, EFFECT_MASK_TYPE_NONE},
+		{EFFECT_MASK_TYPE_CROP_LABEL, EFFECT_MASK_TYPE_CROP},
+		{EFFECT_MASK_TYPE_SOURCE_LABEL, EFFECT_MASK_TYPE_SOURCE},
+		{EFFECT_MASK_TYPE_IMAGE_LABEL, EFFECT_MASK_TYPE_IMAGE},
+		{EFFECT_MASK_TYPE_RECT_LABEL, EFFECT_MASK_TYPE_RECT},
+		{EFFECT_MASK_TYPE_CIRCLE_LABEL, EFFECT_MASK_TYPE_CIRCLE},
+	};
+	p = ADD_LIST(props, "effect_mask", "BlurFilter.EffectMask", effect_masks);
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+
+	obs_properties_t *mask_circle = obs_properties_create();
+	add_slider(mask_circle, "effect_mask_circle_center_x", "BlurFilter.EffectMask.Circle.CenterX", -500.01, 600.01,
+		   0.01, NULL);
+	add_slider(mask_circle, "effect_mask_circle_center_y", "BlurFilter.EffectMask.Circle.CenterY", -500.01, 600.01,
+		   0.01, NULL);
+	add_slider(mask_circle, "effect_mask_circle_radius", "BlurFilter.EffectMask.Circle.Radius", 0.0, 500.01, 0.01,
+		   NULL);
+	add_slider(mask_circle, "effect_mask_circle_feathering", "BlurFilter.EffectMask.Circle.Feathering", 0.0, 100.01,
+		   0.01, NULL);
+	obs_properties_add_bool(mask_circle, "effect_mask_circle_invert",
+				obs_module_text("BlurFilter.EffectMask.Invert"));
+	obs_properties_add_group(props, "effect_mask_circle", obs_module_text("BlurFilter.EffectMask.CircleParameters"),
+				 OBS_GROUP_NORMAL, mask_circle);
+
+	obs_properties_t *mask_rect = obs_properties_create();
+	add_slider(mask_rect, "effect_mask_rect_center_x", "BlurFilter.EffectMask.Rect.CenterX", -500.01, 600.01, 0.01,
+		   NULL);
+	add_slider(mask_rect, "effect_mask_rect_center_y", "BlurFilter.EffectMask.Rect.CenterY", -500.01, 600.01, 0.01,
+		   NULL);
+	add_slider(mask_rect, "effect_mask_rect_width", "BlurFilter.EffectMask.Rect.Width", 0.0, 500.01, 0.01, NULL);
+	add_slider(mask_rect, "effect_mask_rect_height", "BlurFilter.EffectMask.Rect.Height", 0.0, 500.01, 0.01, NULL);
+	add_slider(mask_rect, "effect_mask_rect_corner_radius", "BlurFilter.EffectMask.Rect.CornerRadius", 0.0, 100.01,
+		   0.01, NULL);
+	add_slider(mask_rect, "effect_mask_rect_feathering", "BlurFilter.EffectMask.Rect.Feathering", 0.0, 100.01, 0.01,
+		   NULL);
+	obs_properties_add_bool(mask_rect, "effect_mask_rect_invert", obs_module_text("BlurFilter.EffectMask.Invert"));
+	obs_properties_add_group(props, "effect_mask_rect", obs_module_text("BlurFilter.EffectMask.RectParameters"),
+				 OBS_GROUP_NORMAL, mask_rect);
+
+	obs_properties_t *mask_source = obs_properties_create();
+	obs_properties_add_path(mask_source, "effect_mask_source_file",
+				obs_module_text("BlurFilter.EffectMask.Source.File"), OBS_PATH_FILE,
+				"Textures (*.bmp *.tga *.png *.jpeg *.jpg *.gif);;", NULL);
+	add_source_list(mask_source, "effect_mask_source_source", "BlurFilter.EffectMask.Source.Source",
+			"BlurFilter.EffectMask.Source.None");
+	static const struct list_item mask_source_filters[] = {
+		{EFFECT_MASK_SOURCE_FILTER_ALPHA_LABEL, EFFECT_MASK_SOURCE_FILTER_ALPHA},
+		{EFFECT_MASK_SOURCE_FILTER_GRAYSCALE_LABEL, EFFECT_MASK_SOURCE_FILTER_GRAYSCALE},
+		{EFFECT_MASK_SOURCE_FILTER_LUMINOSITY_LABEL, EFFECT_MASK_SOURCE_FILTER_LUMINOSITY},
+		{EFFECT_MASK_SOURCE_FILTER_SLIDERS_LABEL, EFFECT_MASK_SOURCE_FILTER_SLIDERS},
+	};
+	p = ADD_LIST(mask_source, "effect_mask_source_filter_list", "BlurFilter.EffectMask.Source.Filter",
+		     mask_source_filters);
+	obs_property_set_modified_callback(p, setting_visibility_modified);
+	add_slider(mask_source, "effect_mask_source_filter_red", "BlurFilter.Channel.Red", -100.01, 100.01, 0.01, NULL);
+	add_slider(mask_source, "effect_mask_source_filter_green", "BlurFilter.Channel.Green", -100.01, 100.01, 0.01,
+		   NULL);
+	add_slider(mask_source, "effect_mask_source_filter_blue", "BlurFilter.Channel.Blue", -100.01, 100.01, 0.01,
+		   NULL);
+	add_slider(mask_source, "effect_mask_source_filter_alpha", "BlurFilter.Channel.Alpha", -100.01, 100.01, 0.01,
+		   NULL);
+	add_slider(mask_source, "effect_mask_source_filter_multiplier", "BlurFilter.EffectMask.Source.Multiplier",
+		   -100.01, 100.01, 0.01, NULL);
+	obs_properties_add_bool(mask_source, "effect_mask_source_invert",
+				obs_module_text("BlurFilter.EffectMask.Invert"));
+	obs_properties_add_group(props, "effect_mask_source", obs_module_text("BlurFilter.EffectMask.SourceParameters"),
+				 OBS_GROUP_NORMAL, mask_source);
+
+	obs_properties_t *mask_crop = obs_properties_create();
+	add_slider(mask_crop, "effect_mask_crop_top", "BlurFilter.EffectMask.Crop.Top", 0.0, 100.01, 0.01, NULL);
+	add_slider(mask_crop, "effect_mask_crop_bottom", "BlurFilter.EffectMask.Crop.Bottom", 0.0, 100.01, 0.01, NULL);
+	add_slider(mask_crop, "effect_mask_crop_left", "BlurFilter.EffectMask.Crop.Left", 0.0, 100.01, 0.01, NULL);
+	add_slider(mask_crop, "effect_mask_crop_right", "BlurFilter.EffectMask.Crop.Right", 0.0, 100.01, 0.01, NULL);
+	add_slider(mask_crop, "effect_mask_crop_corner_radius", "BlurFilter.EffectMask.CornerRadius", 0.0, 50.01, 0.01,
+		   NULL);
+	add_slider(mask_crop, "effect_mask_crop_feathering", "BlurFilter.EffectMask.Feathering", 0.0, 100.01, 0.01,
+		   NULL);
+	obs_properties_add_bool(mask_crop, "effect_mask_crop_invert", obs_module_text("BlurFilter.EffectMask.Invert"));
+	obs_properties_add_group(props, "effect_mask_crop", obs_module_text("BlurFilter.EffectMask.CropParameters"),
+				 OBS_GROUP_NORMAL, mask_crop);
+
+	return props;
 }
 
 /* ------------------------------------------------------------------------

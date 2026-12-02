@@ -7,14 +7,6 @@
 
 static const int lens_quality_samples[] = {32, 80, 160, 320};
 
-void set_lens_blur_types(obs_properties_t *props)
-{
-	obs_property_t *p = obs_properties_get(props, "blur_type");
-	obs_property_list_clear(p);
-	obs_property_list_add_int(p, obs_module_text(TYPE_AREA_LABEL), TYPE_AREA);
-	obs_property_list_add_int(p, obs_module_text(TYPE_DEPTH_LABEL), TYPE_DEPTH);
-}
-
 void lens_setup_callbacks(blur_filter_data_t *data)
 {
 	data->video_render = render_video_lens;
