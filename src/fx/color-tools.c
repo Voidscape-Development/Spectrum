@@ -24,6 +24,7 @@ struct color_tools {
 	float *curve_pending; // RGBA (r, g, b, master) x CURVE_SIZE
 	bool curve_dirty;
 	bool curves_enabled;
+	bool hsl_enabled;
 	gs_texture_t *curve_texture;
 
 	struct dstr lut_path; // loaded path (UI thread)
@@ -204,14 +205,22 @@ static void ct_update(fx_filter_t *fx, obs_data_t *settings)
 	}
 	ct->curves_enabled = enabled;
 	ct->curve_dirty = true;
+
+	bool hsl = false;
+	for (int r = 0; r < HSL_RANGES && !hsl; r++)
+		for (int k = 0; k < 3 && !hsl; k++) {
+			snprintf(key, sizeof(key), "ct_hsl_%d_%c", r, "hsl"[k]);
+			hsl = obs_data_get_double(settings, key) != 0.0;
+		}
+	ct->hsl_enabled = hsl;
 	pthread_mutex_unlock(&ct->mutex);
 
-	// LUT file: (re)load when the path changes.
+	// LUT file: (re)load when the path changes. (An empty dstr is NULL.)
 	const char *path = obs_data_get_string(settings, "ct_lut_file");
-	if (!ct->lut_path.array || strcmp(ct->lut_path.array, path) != 0) {
+	if (strcmp(ct->lut_path.array ? ct->lut_path.array : "", path) != 0) {
 		dstr_copy(&ct->lut_path, path);
 		uint32_t size = 0;
-		float *data = (path && *path) ? load_cube(path, &size) : NULL;
+		float *data = *path ? load_cube(path, &size) : NULL;
 		pthread_mutex_lock(&ct->mutex);
 		bfree(ct->lut_pending);
 		ct->lut_pending = data;
@@ -224,6 +233,7 @@ static void ct_update(fx_filter_t *fx, obs_data_t *settings)
 static void ct_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, obs_data_t *to, float t,
 			  uint32_t width, uint32_t height)
 {
+	UNUSED_PARAMETER(settings);
 	UNUSED_PARAMETER(to);
 	UNUSED_PARAMETER(t);
 	UNUSED_PARAMETER(width);
@@ -252,29 +262,16 @@ static void ct_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *sett
 		}
 		ct->lut_dirty = false;
 	}
-	const bool curves = ct->curves_enabled;
+	const bool curves = ct->curves_enabled, hsl = ct->hsl_enabled;
 	pthread_mutex_unlock(&ct->mutex);
 
 	fx_set_texture(effect, "curve_lut", ct->curve_texture);
 	fx_set_float(effect, "curve_size", (float)CURVE_SIZE);
 	fx_set_float(effect, "curves_enabled", curves ? 1.0f : 0.0f);
 
-	gs_eparam_t *p = gs_effect_get_param_by_name(effect, "lut3d");
-	if (p)
-		gs_effect_set_texture(p, ct->lut_texture);
+	fx_set_texture(effect, "lut3d", ct->lut_texture);
 	fx_set_float(effect, "lut3d_size", (float)(ct->lut_texture ? ct->lut_texture_size : 2));
 	fx_set_float(effect, "lut3d_enabled", ct->lut_texture ? 1.0f : 0.0f);
-
-	bool hsl = false;
-	char key[32];
-	for (int r = 0; r < HSL_RANGES && !hsl; r++) {
-		static const char *parts = "hsl";
-		for (int k = 0; k < 3; k++) {
-			snprintf(key, sizeof(key), "ct_hsl_%d_%c", r, parts[k]);
-			if (obs_data_get_double(settings, key) != 0.0)
-				hsl = true;
-		}
-	}
 	fx_set_float(effect, "hsl_enabled", hsl ? 1.0f : 0.0f);
 }
 
