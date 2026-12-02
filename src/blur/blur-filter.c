@@ -1,5 +1,4 @@
 #include "blur-filter.h"
-#include <util/dstr.h>
 
 #include "algorithms/gaussian.h"
 #include "algorithms/box.h"
