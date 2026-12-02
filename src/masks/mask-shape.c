@@ -23,6 +23,7 @@ mask_shape_data_t *mask_shape_create()
 	data->param_global_position = NULL;
 	data->param_global_scale = NULL;
 	data->param_corner_radius = NULL;
+	data->param_rectangle_item_crop = NULL;
 	data->param_rect_aspect_ratio = NULL;
 	data->param_rectangle_aa_scale = NULL;
 	data->param_rectangle_corner_style = NULL;
@@ -1667,6 +1668,13 @@ static void render_rectangle_mask(mask_shape_data_t *data, base_filter_data_t *b
 
 		gs_effect_set_float(data->param_rectangle_invert, data->invert_mask ? 1.0f : 0.0f);
 
+		// Round the corners the scene item's crop / Crop to Bounding Box leaves visible; far off when uncropped.
+		struct vec4 item_crop;
+		if (base->mask_effect != MASK_EFFECT_ALPHA ||
+		    !mask_get_item_crop(obs_filter_get_parent(base->context), &item_crop))
+			vec4_set(&item_crop, -1.e5f, -1.e5f, -1.e5f, -1.e5f);
+		gs_effect_set_vec4(data->param_rectangle_item_crop, &item_crop);
+
 		struct vec2 box_ar;
 		box_ar.x = (float)base->width / (float)fmin((double)base->width, (double)base->height);
 		box_ar.y = (float)base->height / (float)fmin((double)base->width, (double)base->height);
@@ -2224,6 +2232,8 @@ static void load_rectangle_mask_effect(mask_shape_data_t *data)
 				data->param_global_scale = param;
 			} else if (strcmp(info.name, "corner_radius") == 0) {
 				data->param_corner_radius = param;
+			} else if (strcmp(info.name, "item_crop") == 0) {
+				data->param_rectangle_item_crop = param;
 			} else if (strcmp(info.name, "corner_style") == 0) {
 				data->param_rectangle_corner_style = param;
 			} else if (strcmp(info.name, "squircle_exponent") == 0) {

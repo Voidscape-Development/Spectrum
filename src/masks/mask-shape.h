@@ -140,6 +140,7 @@ struct mask_shape_data {
 	gs_eparam_t *param_global_position;
 	gs_eparam_t *param_global_scale;
 	gs_eparam_t *param_corner_radius;
+	gs_eparam_t *param_rectangle_item_crop;
 	gs_eparam_t *param_rectangle_alpha_zero;
 	gs_eparam_t *param_rectangle_corner_style;
 	gs_eparam_t *param_rectangle_squircle_exponent;
