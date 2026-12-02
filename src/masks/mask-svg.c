@@ -1,7 +1,6 @@
 #include "mask-svg.h"
 #include "obs-utils.h"
 #include "utils.h"
-#include "masks-filter.h"
 #include <math.h>
 
 #ifndef _WIN32
@@ -9,16 +8,15 @@
 #define max(a, b) (((a) > (b)) ? (a) : (b))
 #endif
 
-#ifndef da_clear
-#define da_clear(v) darray_clear(&(v).da)
-static void darray_clear(struct darray *dst)
-{
-	dst->num = 0;
-}
-#endif
-
+// svg-utils.cpp
 gs_texture_t *gs_texture_from_svg_path(const char *path, int width, int height, int scale_by);
-gs_texture_t *gs_texture_from_svg(const char *path, int width, int height, int scale_by);
+gs_texture_t *gs_texture_from_svg(const char *svg, int width, int height, int scale_by);
+
+static void mask_svg_defaults(obs_data_t *settings, uint32_t width, uint32_t height);
+static void render_svg_to_texture(mask_svg_data_t *filter);
+static bool svg_anchor_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings);
+static bool scale_by_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings);
+static bool input_type_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings);
 
 mask_svg_data_t *mask_svg_create(obs_data_t *settings, base_filter_data_t *base)
 {
@@ -26,7 +24,20 @@ mask_svg_data_t *mask_svg_create(obs_data_t *settings, base_filter_data_t *base)
 	dstr_init_copy(&data->svg_image_path, "!");
 	dstr_init_copy(&data->svg_text, "!");
 
-	load_svg_effect_files(data);
+	gs_effect_t *effect = load_shader_effect(NULL, "/shaders/masks/svg-mask.effect");
+	data->effect_svg_mask = effect;
+	if (effect) {
+		data->param_svg_image = gs_effect_get_param_by_name(effect, "svg_image");
+		data->param_uv_size = gs_effect_get_param_by_name(effect, "uv_size");
+		data->param_svg_uv_size = gs_effect_get_param_by_name(effect, "svg_uv_size");
+		data->param_offset = gs_effect_get_param_by_name(effect, "offset");
+		data->param_primary_alpha = gs_effect_get_param_by_name(effect, "primary_alpha");
+		data->param_secondary_alpha = gs_effect_get_param_by_name(effect, "secondary_alpha");
+		data->param_invert = gs_effect_get_param_by_name(effect, "invert");
+		data->param_anchor = gs_effect_get_param_by_name(effect, "anchor");
+		data->param_rotation_matrix = gs_effect_get_param_by_name(effect, "rotation_matrix");
+	}
+	color_adjustments_load_params(&data->param_adj, effect);
 
 	da_init(data->textures);
 
@@ -34,76 +45,32 @@ mask_svg_data_t *mask_svg_create(obs_data_t *settings, base_filter_data_t *base)
 	return data;
 }
 
+static void destroy_textures(gs_texture_t **textures, size_t num)
+{
+	for (size_t i = 0; i < num; i++) {
+		gs_texture_destroy(textures[i]);
+	}
+}
+
 void mask_svg_destroy(mask_svg_data_t *data)
 {
 	obs_enter_graphics();
-	if (data->effect_svg_mask) {
-		gs_effect_destroy(data->effect_svg_mask);
-	}
-	if (data->imageTexture) {
-		gs_texture_destroy(data->imageTexture);
-	}
-	if (data->next_size_smaller_tex) {
-		gs_texture_destroy(data->next_size_smaller_tex);
-	}
-	if (data->current_tex) {
-		gs_texture_destroy(data->current_tex);
-	}
-	if (data->next_size_greater_tex) {
-		gs_texture_destroy(data->next_size_greater_tex);
-	}
-
-	for (size_t i = 0; i < data->textures.num; i++) {
-		gs_texture_destroy(data->textures.array[i]);
-	}
-	da_free(data->textures);
-
-	dstr_free(&data->svg_image_path);
-	dstr_free(&data->svg_text);
+	gs_effect_destroy(data->effect_svg_mask);
+	destroy_textures(data->textures.array, data->textures.num);
 	obs_leave_graphics();
 
+	da_free(data->textures);
+	dstr_free(&data->svg_image_path);
+	dstr_free(&data->svg_text);
 	bfree(data);
 }
 
-void set_mask_anchor(mask_svg_data_t *data, int anchor)
+// Presets 1-9 are a 3x3 grid, left to right then top to bottom.
+static void set_mask_anchor(mask_svg_data_t *data, int anchor)
 {
-	switch (anchor) {
-	case SVG_ANCHOR_TOP_LEFT:
-		data->anchor.x = 0.0f;
-		data->anchor.y = 0.0f;
-		break;
-	case SVG_ANCHOR_TOP_CENTER:
-		data->anchor.x = 0.5f;
-		data->anchor.y = 0.0f;
-		break;
-	case SVG_ANCHOR_TOP_RIGHT:
-		data->anchor.x = 1.0f;
-		data->anchor.y = 0.0f;
-		break;
-	case SVG_ANCHOR_CENTER_LEFT:
-		data->anchor.x = 0.0f;
-		data->anchor.y = 0.5f;
-		break;
-	case SVG_ANCHOR_CENTER_CENTER:
-		data->anchor.x = 0.5f;
-		data->anchor.y = 0.5f;
-		break;
-	case SVG_ANCHOR_CENTER_RIGHT:
-		data->anchor.x = 1.0f;
-		data->anchor.y = 0.5f;
-		break;
-	case SVG_ANCHOR_BOTTOM_LEFT:
-		data->anchor.x = 0.0f;
-		data->anchor.y = 1.0f;
-		break;
-	case SVG_ANCHOR_BOTTOM_CENTER:
-		data->anchor.x = 0.5f;
-		data->anchor.y = 1.0f;
-		break;
-	case SVG_ANCHOR_BOTTOM_RIGHT:
-		data->anchor.x = 1.0f;
-		data->anchor.y = 1.0f;
-		break;
+	if (anchor >= SVG_ANCHOR_TOP_LEFT && anchor <= SVG_ANCHOR_BOTTOM_RIGHT) {
+		data->anchor.x = (float)((anchor - SVG_ANCHOR_TOP_LEFT) % 3) / 2.0f;
+		data->anchor.y = (float)((anchor - SVG_ANCHOR_TOP_LEFT) / 3) / 2.0f;
 	}
 }
 
@@ -193,28 +160,27 @@ void mask_svg_update(mask_svg_data_t *data, base_filter_data_t *base, obs_data_t
 		set_mask_anchor(data, anchor);
 	}
 
-	uint32_t npt;
 	switch (data->scale_by) {
 	case SVG_SCALE_WIDTH:
 		data->svg_render_width = data->target_width;
 		data->svg_render_height = (uint32_t)((double)data->target_width * (double)data->texture_height /
 						     (double)data->texture_width);
-		npt = next_power_of_2(data->target_width);
-		data->textureIndex = min((uint32_t)log2(npt) - 3, data->textures.num - 1);
 		break;
 	case SVG_SCALE_HEIGHT:
 		data->svg_render_height = data->target_height;
 		data->svg_render_width = (uint32_t)((double)data->target_height * (double)data->texture_width /
 						    (double)data->texture_height);
-		npt = next_power_of_2(data->target_height);
-		data->textureIndex = min((uint32_t)log2(npt) - 3, data->textures.num - 1);
 		break;
 	case SVG_SCALE_BOTH:
 		data->svg_render_width = data->target_width;
 		data->svg_render_height = data->target_height;
-		npt = next_power_of_2(data->target_width);
-		data->textureIndex = min((uint32_t)log2(npt) - 3, data->textures.num - 1);
 		break;
+	}
+	if (data->scale_by >= SVG_SCALE_WIDTH && data->scale_by <= SVG_SCALE_BOTH) {
+		// The smallest texture is 8px (2^3).
+		uint32_t npt =
+			next_power_of_2(data->scale_by == SVG_SCALE_HEIGHT ? data->target_height : data->target_width);
+		data->textureIndex = min((uint32_t)log2(npt) - 3, data->textures.num - 1);
 	}
 
 	float theta = data->rotation * M_PI / 180.0f;
@@ -235,16 +201,9 @@ void mask_svg_update(mask_svg_data_t *data, base_filter_data_t *base, obs_data_t
 	data->rotation_matrix.t.x = 1.0;
 	data->rotation_matrix.t.y = 1.0;
 	data->rotation_matrix.t.w = 1.0;
-
-	//data->rotation_matrix = {
-	//	{                         cos(theta),                          sin(theta), 0.0, 0.0},
-	//	{                        -sin(theta),                          cos(theta), 0.0, 0.0},
-	//	{x - x * cos(theta) + y * sin(theta), y - x * sin(theta) - y * cos(theta), 1.0, 0.0},
-	//	{                                1.0,                                 1.0, 0.0, 1.0}
-	//};
 }
 
-void mask_svg_defaults(obs_data_t *settings, uint32_t width, uint32_t height)
+static void mask_svg_defaults(obs_data_t *settings, uint32_t width, uint32_t height)
 {
 	obs_data_set_default_int(settings, "mask_svg_width", 512);
 	obs_data_set_default_int(settings, "mask_svg_height", 512);
@@ -357,7 +316,7 @@ void mask_svg_properties(obs_properties_t *props, mask_svg_data_t *data)
 				 OBS_GROUP_NORMAL, mask_svg_advanced_group);
 }
 
-bool svg_anchor_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings)
+static bool svg_anchor_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(property);
 	bool manual = obs_data_get_int(settings, "mask_svg_anchor") == SVG_ANCHOR_MANUAL;
@@ -366,240 +325,95 @@ bool svg_anchor_changed(obs_properties_t *props, obs_property_t *property, obs_d
 	return true;
 }
 
+// Rasterizes the SVG at every power of two size up to max_texture_size. The
+// new textures are built first and swapped in while holding the graphics
+// lock, so the render thread never draws a destroyed texture.
 static void render_svg_to_texture(mask_svg_data_t *filter)
 {
-	gs_texture_t *(*gen_texture)(const char *, int, int, int);
+	const bool file = filter->input_type == SVG_INPUT_TYPE_FILE;
+	gs_texture_t *(*gen_texture)(const char *, int, int, int) = file ? gs_texture_from_svg_path
+									 : gs_texture_from_svg;
+	const char *svg_data = file ? filter->svg_image_path.array : filter->svg_text.array;
 
-	char *svg_data;
-
-	if (filter->input_type == SVG_INPUT_TYPE_FILE) {
-		gen_texture = &gs_texture_from_svg_path;
-		svg_data = filter->svg_image_path.array;
-	} else {
-		gen_texture = &gs_texture_from_svg;
-		svg_data = filter->svg_text.array;
-	}
-
-	for (size_t i = 0; i < filter->textures.num; i++) {
-		gs_texture_destroy(filter->textures.array[i]);
-	}
-	da_clear(filter->textures);
-
+	DARRAY(gs_texture_t *) textures;
+	da_init(textures);
 	const int max_size = (int)filter->max_texture_size;
-	int lastTexture = 1000000;
-
+	int last_size = 1000000;
 	for (int i = 8; i <= max_size; i *= 2) {
 		gs_texture_t *tex = gen_texture(svg_data, i, i, filter->scale_by);
-		da_push_back(filter->textures, &tex);
-		obs_enter_graphics();
-		filter->texture_width = gs_texture_get_width(tex);
-		filter->texture_height = gs_texture_get_height(tex);
-		obs_leave_graphics();
-		lastTexture = i;
+		da_push_back(textures, &tex);
+		last_size = i;
 	}
-	if (lastTexture < max_size) {
+	if (last_size < max_size) {
 		gs_texture_t *tex = gen_texture(svg_data, max_size, max_size, filter->scale_by);
-		da_push_back(filter->textures, &tex);
-		obs_enter_graphics();
-		filter->texture_width = gs_texture_get_width(tex);
-		filter->texture_height = gs_texture_get_height(tex);
-		obs_leave_graphics();
+		da_push_back(textures, &tex);
 	}
-}
 
-static bool setting_file_path_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
-{
-	UNUSED_PARAMETER(props);
-	UNUSED_PARAMETER(p);
-	UNUSED_PARAMETER(settings);
-	mask_svg_data_t *filter = (mask_svg_data_t *)data;
-	render_svg_to_texture(filter);
-	return false;
-}
-
-static void load_svg_effect_files(mask_svg_data_t *data)
-{
-	load_mask_svg_effect(data);
-}
-
-static void load_mask_svg_effect(mask_svg_data_t *data)
-{
-	const char *effect_file_path = "/shaders/masks/svg-mask.effect";
-
-	data->effect_svg_mask = load_shader_effect(data->effect_svg_mask, effect_file_path);
-	if (data->effect_svg_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_svg_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_svg_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "image") == 0) {
-				data->param_image = param;
-			} else if (strcmp(info.name, "svg_image") == 0) {
-				data->param_svg_image = param;
-			} else if (strcmp(info.name, "uv_size") == 0) {
-				data->param_uv_size = param;
-			} else if (strcmp(info.name, "svg_uv_size") == 0) {
-				data->param_svg_uv_size = param;
-			} else if (strcmp(info.name, "offset") == 0) {
-				data->param_offset = param;
-			} else if (strcmp(info.name, "primary_alpha") == 0) {
-				data->param_primary_alpha = param;
-			} else if (strcmp(info.name, "secondary_alpha") == 0) {
-				data->param_secondary_alpha = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_invert = param;
-			} else if (strcmp(info.name, "anchor") == 0) {
-				data->param_anchor = param;
-			} else if (strcmp(info.name, "rotation_matrix") == 0) {
-				data->param_rotation_matrix = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_max_hue_shift = param;
-			}
-		}
+	obs_enter_graphics();
+	if (textures.num) {
+		gs_texture_t *largest = textures.array[textures.num - 1];
+		filter->texture_width = largest ? gs_texture_get_width(largest) : 0;
+		filter->texture_height = largest ? gs_texture_get_height(largest) : 0;
 	}
+	destroy_textures(filter->textures.array, filter->textures.num);
+	da_move(filter->textures, textures);
+	obs_leave_graphics();
 }
 
 void render_mask_svg(mask_svg_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
 {
-	if (data->textures.num == 0) {
-		obs_source_skip_video_filter(base->context);
-		return;
-	}
-	gs_texture_t *svg_texture = data->textures.array[data->textureIndex];
+	gs_texture_t *svg_texture =
+		data->textures.num ? data->textures.array[min(data->textureIndex, data->textures.num - 1)] : NULL;
 	if (!svg_texture) {
 		obs_source_skip_video_filter(base->context);
 		return;
 	}
-
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
-		obs_source_skip_video_filter(base->context);
-	} else {
-		const char *technique = base->mask_effect == MASK_EFFECT_ALPHA ? "DrawFA" : "DrawFAAdjustments";
-		const enum gs_color_format format = gs_get_format_from_space(source_space);
-		if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-								     OBS_NO_DIRECT_RENDERING)) {
-			gs_effect_set_texture(data->param_svg_image, svg_texture);
-			struct vec2 uv_size;
-			uv_size.x = (float)base->width;
-			uv_size.y = (float)base->height;
-			gs_effect_set_vec2(data->param_uv_size, &uv_size);
-
-			struct vec2 svg_uv_size;
-			svg_uv_size.x = (float)data->svg_render_width;
-			svg_uv_size.y = (float)data->svg_render_height;
-			gs_effect_set_vec2(data->param_svg_uv_size, &svg_uv_size);
-
-			struct vec2 offset;
-			offset.x = (float)data->offset_x;
-			offset.y = (float)data->offset_y;
-			gs_effect_set_vec2(data->param_offset, &offset);
-
-			gs_effect_set_float(data->param_primary_alpha, 1.0f);
-			gs_effect_set_float(data->param_secondary_alpha, 1.0f);
-			gs_effect_set_float(data->param_invert, data->invert ? 1.0f : 0.0f);
-			gs_effect_set_vec2(data->param_anchor, &data->anchor);
-			gs_effect_set_matrix4(data->param_rotation_matrix, &data->rotation_matrix);
-
-			if (base->mask_effect == MASK_EFFECT_ADJUSTMENT) {
-				const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness
-										       : 0.0f;
-				gs_effect_set_float(data->param_min_brightness, min_brightness);
-				const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness
-										       : 0.0f;
-				gs_effect_set_float(data->param_max_brightness, max_brightness);
-
-				const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-				gs_effect_set_float(data->param_min_contrast, min_contrast);
-				const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-				gs_effect_set_float(data->param_max_contrast, max_contrast);
-
-				const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation
-										       : 1.0f;
-				gs_effect_set_float(data->param_min_saturation, min_saturation);
-				const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation
-										       : 1.0f;
-				gs_effect_set_float(data->param_max_saturation, max_saturation);
-
-				const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-				gs_effect_set_float(data->param_min_hue_shift, min_hue_shift);
-
-				const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-				gs_effect_set_float(data->param_max_hue_shift, max_hue_shift);
-			}
-
-			gs_blend_state_push();
-			gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE,
-						   GS_BLEND_INVSRCALPHA);
-
-			obs_source_process_filter_tech_end(base->context, data->effect_svg_mask, 0, 0, technique);
-			gs_blend_state_pop();
-		}
+	if (!mask_filter_begin(base)) {
+		return;
 	}
+
+	gs_effect_set_texture(data->param_svg_image, svg_texture);
+	mask_set_uv_size(data->param_uv_size, base);
+
+	struct vec2 svg_uv_size = {.x = (float)data->svg_render_width, .y = (float)data->svg_render_height};
+	gs_effect_set_vec2(data->param_svg_uv_size, &svg_uv_size);
+
+	struct vec2 offset = {.x = (float)data->offset_x, .y = (float)data->offset_y};
+	gs_effect_set_vec2(data->param_offset, &offset);
+
+	gs_effect_set_float(data->param_primary_alpha, 1.0f);
+	gs_effect_set_float(data->param_secondary_alpha, 1.0f);
+	gs_effect_set_float(data->param_invert, data->invert ? 1.0f : 0.0f);
+	gs_effect_set_vec2(data->param_anchor, &data->anchor);
+	gs_effect_set_matrix4(data->param_rotation_matrix, &data->rotation_matrix);
+
+	if (base->mask_effect == MASK_EFFECT_ADJUSTMENT) {
+		color_adjustments_set_params(&data->param_adj, color_adj, NULL, 0.0f);
+	}
+	mask_filter_end(base, data->effect_svg_mask,
+			base->mask_effect == MASK_EFFECT_ALPHA ? "DrawFA" : "DrawFAAdjustments");
 }
 
-bool scale_by_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings)
+static bool scale_by_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(property);
-	int scale_by = (int)obs_data_get_int(settings, "mask_svg_scale_by");
-	switch (scale_by) {
-	case SVG_SCALE_WIDTH:
-		setting_visibility("mask_svg_width", true, props);
-		setting_visibility("mask_svg_height", false, props);
-		break;
-	case SVG_SCALE_HEIGHT:
-		setting_visibility("mask_svg_width", false, props);
-		setting_visibility("mask_svg_height", true, props);
-		break;
-	case SVG_SCALE_BOTH:
-		setting_visibility("mask_svg_width", true, props);
-		setting_visibility("mask_svg_height", true, props);
-		break;
+	const int64_t scale_by = obs_data_get_int(settings, "mask_svg_scale_by");
+	if (scale_by < SVG_SCALE_WIDTH || scale_by > SVG_SCALE_BOTH) {
+		return true;
 	}
+	setting_visibility("mask_svg_width", scale_by != SVG_SCALE_HEIGHT, props);
+	setting_visibility("mask_svg_height", scale_by != SVG_SCALE_WIDTH, props);
 	return true;
 }
 
-bool input_type_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings)
+static bool input_type_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(property);
-	int input_type = (int)obs_data_get_int(settings, "mask_svg_input_type");
-	switch (input_type) {
-	case SVG_INPUT_TYPE_FILE:
-		setting_visibility("mask_svg_image", true, props);
-		setting_visibility("mask_svg_text", false, props);
-		break;
-	case SVG_INPUT_TYPE_TEXT:
-		setting_visibility("mask_svg_image", false, props);
-		setting_visibility("mask_svg_text", true, props);
-		break;
+	const int64_t input_type = obs_data_get_int(settings, "mask_svg_input_type");
+	if (input_type != SVG_INPUT_TYPE_FILE && input_type != SVG_INPUT_TYPE_TEXT) {
+		return true;
 	}
+	setting_visibility("mask_svg_image", input_type == SVG_INPUT_TYPE_FILE, props);
+	setting_visibility("mask_svg_text", input_type == SVG_INPUT_TYPE_TEXT, props);
 	return true;
 }

@@ -49,13 +49,7 @@ typedef struct mask_svg_data mask_svg_data_t;
 
 struct mask_svg_data {
 	gs_effect_t *effect_svg_mask;
-	gs_texture_t *imageTexture;
 
-	gs_texture_t *next_size_greater_tex;
-	gs_texture_t *next_size_smaller_tex;
-	gs_texture_t *current_tex;
-
-	gs_eparam_t *param_image;
 	gs_eparam_t *param_svg_image;
 	gs_eparam_t *param_uv_size;
 	gs_eparam_t *param_svg_uv_size;
@@ -65,14 +59,7 @@ struct mask_svg_data {
 	gs_eparam_t *param_invert;
 	gs_eparam_t *param_anchor;
 	gs_eparam_t *param_rotation_matrix;
-	gs_eparam_t *param_min_brightness;
-	gs_eparam_t *param_max_brightness;
-	gs_eparam_t *param_min_contrast;
-	gs_eparam_t *param_max_contrast;
-	gs_eparam_t *param_min_saturation;
-	gs_eparam_t *param_max_saturation;
-	gs_eparam_t *param_min_hue_shift;
-	gs_eparam_t *param_max_hue_shift;
+	color_adj_params_t param_adj;
 
 	int input_type;
 
@@ -109,16 +96,4 @@ extern mask_svg_data_t *mask_svg_create(obs_data_t *settings, base_filter_data_t
 extern void mask_svg_destroy(mask_svg_data_t *data);
 extern void mask_svg_update(mask_svg_data_t *data, base_filter_data_t *base, obs_data_t *settings);
 extern void mask_svg_properties(obs_properties_t *props, mask_svg_data_t *data);
-extern void mask_svg_defaults(obs_data_t *settings, uint32_t width, uint32_t height);
 extern void render_mask_svg(mask_svg_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);
-static void load_svg_effect_files(mask_svg_data_t *data);
-static void load_mask_svg_effect(mask_svg_data_t *data);
-static void render_svg_to_texture(mask_svg_data_t *filter);
-
-static void set_mask_anchor(mask_svg_data_t *data, int anchor);
-
-static bool setting_file_path_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-
-bool svg_anchor_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings);
-bool scale_by_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings);
-bool input_type_changed(obs_properties_t *props, obs_property_t *property, obs_data_t *settings);
