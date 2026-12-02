@@ -51,7 +51,7 @@ float gradient_linear_to_srgb(float v)
 	return v <= 0.0031308f ? v * 12.92f : 1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
 }
 
-static void linear_to_oklab(const float rgb[3], float lab[3])
+void gradient_linear_to_oklab(const float rgb[3], float lab[3])
 {
 	const float l = 0.4122214708f * rgb[0] + 0.5363325363f * rgb[1] + 0.0514459929f * rgb[2];
 	const float m = 0.2119034982f * rgb[0] + 0.6806995451f * rgb[1] + 0.1073969566f * rgb[2];
@@ -62,7 +62,7 @@ static void linear_to_oklab(const float rgb[3], float lab[3])
 	lab[2] = 0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_;
 }
 
-static void oklab_to_linear(const float lab[3], float rgb[3])
+void gradient_oklab_to_linear(const float lab[3], float rgb[3])
 {
 	const float l_ = lab[0] + 0.3963377774f * lab[1] + 0.2158037573f * lab[2];
 	const float m_ = lab[0] - 0.1055613458f * lab[1] - 0.0638541728f * lab[2];
@@ -90,7 +90,7 @@ static float clamp01(float v)
 // hue, instead of clipping channels (which shifts the hue).
 static void oklab_to_linear_gamut_mapped(const float lab[3], float rgb[3])
 {
-	oklab_to_linear(lab, rgb);
+	gradient_oklab_to_linear(lab, rgb);
 	if (in_gamut(rgb)) {
 		for (int i = 0; i < 3; i++)
 			rgb[i] = clamp01(rgb[i]);
@@ -104,7 +104,7 @@ static void oklab_to_linear_gamut_mapped(const float lab[3], float rgb[3])
 		const float mid = (lo + hi) * 0.5f;
 		test[1] = lab[1] * mid;
 		test[2] = lab[2] * mid;
-		oklab_to_linear(test, rgb);
+		gradient_oklab_to_linear(test, rgb);
 		if (in_gamut(rgb))
 			lo = mid;
 		else
@@ -112,7 +112,7 @@ static void oklab_to_linear_gamut_mapped(const float lab[3], float rgb[3])
 	}
 	test[1] = lab[1] * lo;
 	test[2] = lab[2] * lo;
-	oklab_to_linear(test, rgb);
+	gradient_oklab_to_linear(test, rgb);
 	for (int i = 0; i < 3; i++)
 		rgb[i] = clamp01(rgb[i]);
 }
@@ -150,7 +150,7 @@ static void to_space(uint32_t color, enum gradient_interp interp, float out[4])
 	}
 
 	float lab[3];
-	linear_to_oklab(lin, lab);
+	gradient_linear_to_oklab(lin, lab);
 	if (interp == GRADIENT_INTERP_OKLAB) {
 		out[0] = lab[0];
 		out[1] = lab[1];

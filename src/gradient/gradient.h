@@ -234,6 +234,9 @@ extern const char *const gradient_interp_names[GRADIENT_INTERP_SRGB];
 // Small color helpers, shared with the editor.
 float gradient_srgb_to_linear(float v);
 float gradient_linear_to_srgb(float v);
+// Linear sRGB <-> Oklab (no clamping or gamut mapping).
+void gradient_linear_to_oklab(const float rgb[3], float lab[3]);
+void gradient_oklab_to_linear(const float lab[3], float rgb[3]);
 
 #ifdef __cplusplus
 }
