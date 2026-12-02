@@ -52,10 +52,8 @@ static obs_properties_t *long_shadow_properties(void *data)
 	obs_properties_t *props = obs_properties_create();
 	obs_property_t *p;
 
-	p = obs_properties_add_float_slider(props, "ls_angle", obs_module_text("LongShadow.Angle"), -180.0, 180.0, 0.1);
-	obs_property_float_set_suffix(p, "°");
-	p = obs_properties_add_float_slider(props, "ls_length", obs_module_text("LongShadow.Length"), 0.0, 1000.0, 1.0);
-	obs_property_float_set_suffix(p, "px");
+	fx_slider(props, "ls_angle", "LongShadow.Angle", -180.0, 180.0, 0.1, "°");
+	fx_slider(props, "ls_length", "LongShadow.Length", 0.0, 1000.0, 1.0, "px");
 
 	p = obs_properties_add_list(props, "ls_fill", obs_module_text("StrokeFilter.FillType"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
@@ -65,15 +63,10 @@ static obs_properties_t *long_shadow_properties(void *data)
 	obs_property_set_modified_callback(p, fill_modified);
 	obs_properties_add_color_alpha(props, "ls_color", obs_module_text("StrokeFilter.ColorFill"));
 	gradient_properties_ex(props, LS_PREFIX, fx ? &fx->gradient : NULL, GRADIENT_PROPS_MAP);
-	p = obs_properties_add_float_slider(props, "ls_shade", obs_module_text("LongShadow.Shade"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(props, "ls_fade", obs_module_text("LongShadow.Fade"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(props, "ls_threshold", obs_module_text("LongShadow.Threshold"), 0.0, 100.0,
-					    0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(props, "ls_opacity", obs_module_text("Gradient.Opacity"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
+	fx_slider(props, "ls_shade", "LongShadow.Shade", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "ls_fade", "LongShadow.Fade", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "ls_threshold", "LongShadow.Threshold", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "ls_opacity", "Gradient.Opacity", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_bool(props, "ls_behind_only", obs_module_text("LongShadow.ShadowOnly"));
 	obs_properties_add_bool(props, "ls_dither", obs_module_text("Gradient.Dither"));
 	return props;

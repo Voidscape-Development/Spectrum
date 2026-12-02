@@ -101,6 +101,7 @@ void fx_cb_render(void *data, gs_effect_t *effect);
 // A float slider with an optional unit suffix (text is a locale key).
 obs_property_t *fx_slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
 			  double step, const char *suffix);
+void fx_set_visible(obs_properties_t *props, const char *key, bool visible);
 
 // A blend mode list matching blend_rgb() in fx-common.effect: 26
 // Photoshop-style modes (the original nine keep their values).

@@ -238,14 +238,14 @@ static obs_properties_t *shape_wipe_properties(void *data)
 
 	tr_add_easing_property(props);
 	obs_properties_add_int_slider(props, "sw_points", obs_module_text("ShapeWipe.Points"), 3, 24, 1);
-	tr_slider(props, "sw_inner", "ShapeWipe.Inner", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "sw_inner", "ShapeWipe.Inner", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_int_slider(props, "sw_sides", obs_module_text("ShapeWipe.Sides"), 3, 24, 1);
-	tr_slider(props, "sw_center_x", "Gradient.CenterX", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "sw_center_y", "Gradient.CenterY", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "sw_rotation", "ShapeWipe.Rotation", -360.0, 360.0, 0.1, "°");
-	tr_slider(props, "sw_spin", "ShapeWipe.Spin", -1080.0, 1080.0, 0.1, "°");
+	fx_slider(props, "sw_center_x", "Gradient.CenterX", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "sw_center_y", "Gradient.CenterY", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "sw_rotation", "ShapeWipe.Rotation", -360.0, 360.0, 0.1, "°");
+	fx_slider(props, "sw_spin", "ShapeWipe.Spin", -1080.0, 1080.0, 0.1, "°");
 	obs_properties_add_bool(props, "sw_stretch", obs_module_text("ShapeWipe.Stretch"));
-	tr_slider(props, "sw_softness", "Transition.Softness", 0.0, 1000.0, 0.5, "px");
+	fx_slider(props, "sw_softness", "Transition.Softness", 0.0, 1000.0, 0.5, "px");
 
 	tr_add_edge_properties(props, fx, "px", 500.0);
 	return props;

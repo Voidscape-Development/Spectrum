@@ -29,14 +29,14 @@ static obs_properties_t *glitch_properties(void *data)
 	UNUSED_PARAMETER(data);
 	obs_properties_t *props = obs_properties_create();
 	tr_add_easing_property(props);
-	tr_slider(props, "gt_amount", "Glitch.Amount", 0.0, 500.0, 0.1, "px");
-	tr_slider(props, "gt_block", "Glitch.BlockSize", 2.0, 400.0, 0.1, "px");
-	tr_slider(props, "gt_split", "Glitch.Split", 0.0, 200.0, 0.1, "px");
-	tr_slider(props, "gt_rate", "Glitch.Rate", 0.5, 60.0, 0.1, "/s");
-	obs_property_t *p = tr_slider(props, "gt_switch", "Glitch.Switch", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "gt_amount", "Glitch.Amount", 0.0, 500.0, 0.1, "px");
+	fx_slider(props, "gt_block", "Glitch.BlockSize", 2.0, 400.0, 0.1, "px");
+	fx_slider(props, "gt_split", "Glitch.Split", 0.0, 200.0, 0.1, "px");
+	fx_slider(props, "gt_rate", "Glitch.Rate", 0.5, 60.0, 0.1, "/s");
+	obs_property_t *p = fx_slider(props, "gt_switch", "Glitch.Switch", 0.0, 100.0, 0.1, "%");
 	obs_property_set_long_description(p, obs_module_text("Glitch.Switch.Description"));
-	tr_slider(props, "gt_noise", "Glitch.Noise", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "gt_seed", "Noise.Seed", 0.0, 1000.0, 1.0, NULL);
+	fx_slider(props, "gt_noise", "Glitch.Noise", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "gt_seed", "Noise.Seed", 0.0, 1000.0, 1.0, NULL);
 	return props;
 }
 
@@ -68,11 +68,11 @@ static obs_properties_t *pixelate_properties(void *data)
 	UNUSED_PARAMETER(data);
 	obs_properties_t *props = obs_properties_create();
 	tr_add_easing_property(props);
-	tr_slider(props, "px_size", "Pixelate.Size", 2.0, 512.0, 0.1, "px");
-	obs_property_t *p = tr_slider(props, "px_crossfade", "BlurDissolve.Crossfade", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "px_size", "Pixelate.Size", 2.0, 512.0, 0.1, "px");
+	obs_property_t *p = fx_slider(props, "px_crossfade", "BlurDissolve.Crossfade", 0.0, 100.0, 0.1, "%");
 	obs_property_set_long_description(p, obs_module_text("BlurDissolve.Crossfade.Description"));
-	tr_slider(props, "px_center_x", "Gradient.CenterX", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "px_center_y", "Gradient.CenterY", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "px_center_x", "Gradient.CenterX", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "px_center_y", "Gradient.CenterY", 0.0, 100.0, 0.1, "%");
 	return props;
 }
 
@@ -139,14 +139,14 @@ static obs_properties_t *noise_dissolve_properties(void *data)
 	fx_filter_t *fx = data;
 	obs_properties_t *props = obs_properties_create();
 	tr_add_easing_property(props);
-	tr_slider(props, "nd_scale", "Noise.Scale", 4.0, 4000.0, 1.0, "px");
+	fx_slider(props, "nd_scale", "Noise.Scale", 4.0, 4000.0, 1.0, "px");
 	obs_properties_add_int_slider(props, "nd_detail", obs_module_text("Noise.Octaves"), 1, 8, 1);
-	tr_slider(props, "nd_softness", "Transition.Softness", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "nd_evolve", "Noise.Evolve", 0.0, 5.0, 0.01, NULL);
-	tr_slider(props, "nd_seed", "Noise.Seed", 0.0, 1000.0, 1.0, NULL);
-	obs_property_t *p = tr_slider(props, "nd_bias", "NoiseDissolve.Bias", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "nd_softness", "Transition.Softness", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "nd_evolve", "Noise.Evolve", 0.0, 5.0, 0.01, NULL);
+	fx_slider(props, "nd_seed", "Noise.Seed", 0.0, 1000.0, 1.0, NULL);
+	obs_property_t *p = fx_slider(props, "nd_bias", "NoiseDissolve.Bias", 0.0, 100.0, 0.1, "%");
 	obs_property_set_long_description(p, obs_module_text("NoiseDissolve.Bias.Description"));
-	tr_slider(props, "nd_angle", "Gradient.Angle", -360.0, 360.0, 0.1, "°");
+	fx_slider(props, "nd_angle", "Gradient.Angle", -360.0, 360.0, 0.1, "°");
 	tr_add_edge_properties(props, fx, "%", 50.0);
 	return props;
 }

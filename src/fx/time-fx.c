@@ -607,49 +607,35 @@ static void time_defaults(obs_data_t *settings)
 	obs_data_set_default_bool(settings, "tf_dither", true);
 }
 
-static void vis(obs_properties_t *props, const char *key, bool visible)
-{
-	obs_property_set_visible(obs_properties_get(props, key), visible);
-}
-
 static bool mode_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(p);
 	const int m = (int)obs_data_get_int(settings, "tf_mode");
 	const int map = (int)obs_data_get_int(settings, "tf_slit_map");
-	vis(props, "tf_echo_count", m == MODE_ECHO);
-	vis(props, "tf_echo_spacing", m == MODE_ECHO);
-	vis(props, "tf_echo_decay", m == MODE_ECHO);
-	vis(props, "tf_fb_decay", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_blend", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_offset_x", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_offset_y", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_scale", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_rotation", m == MODE_FEEDBACK);
-	vis(props, "tf_ghost_delay", m == MODE_GHOST);
-	vis(props, "tf_ghost_opacity", m == MODE_GHOST);
-	vis(props, "tf_ghost_color", m == MODE_GHOST);
-	vis(props, "tf_ghost_blend", m == MODE_GHOST);
-	vis(props, "tf_slit_frames", m == MODE_SLIT);
-	vis(props, "tf_slit_map", m == MODE_SLIT);
-	vis(props, "tf_slit_invert", m == MODE_SLIT);
-	vis(props, "tf_slit_angle", m == MODE_SLIT && map == 3);
-	vis(props, "tf_slit_center_x", m == MODE_SLIT && map == 4);
-	vis(props, "tf_slit_center_y", m == MODE_SLIT && map == 4);
-	vis(props, "tf_slit_radius", m == MODE_SLIT && map == 4);
-	vis(props, "tf_strobe", m == MODE_FREEZE);
-	vis(props, "tf_freeze", m == MODE_FREEZE);
-	vis(props, "tf_memory", m == MODE_ECHO || m == MODE_GHOST || m == MODE_SLIT);
+	fx_set_visible(props, "tf_echo_count", m == MODE_ECHO);
+	fx_set_visible(props, "tf_echo_spacing", m == MODE_ECHO);
+	fx_set_visible(props, "tf_echo_decay", m == MODE_ECHO);
+	fx_set_visible(props, "tf_fb_decay", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_blend", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_offset_x", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_offset_y", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_scale", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_rotation", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_ghost_delay", m == MODE_GHOST);
+	fx_set_visible(props, "tf_ghost_opacity", m == MODE_GHOST);
+	fx_set_visible(props, "tf_ghost_color", m == MODE_GHOST);
+	fx_set_visible(props, "tf_ghost_blend", m == MODE_GHOST);
+	fx_set_visible(props, "tf_slit_frames", m == MODE_SLIT);
+	fx_set_visible(props, "tf_slit_map", m == MODE_SLIT);
+	fx_set_visible(props, "tf_slit_invert", m == MODE_SLIT);
+	fx_set_visible(props, "tf_slit_angle", m == MODE_SLIT && map == 3);
+	fx_set_visible(props, "tf_slit_center_x", m == MODE_SLIT && map == 4);
+	fx_set_visible(props, "tf_slit_center_y", m == MODE_SLIT && map == 4);
+	fx_set_visible(props, "tf_slit_radius", m == MODE_SLIT && map == 4);
+	fx_set_visible(props, "tf_strobe", m == MODE_FREEZE);
+	fx_set_visible(props, "tf_freeze", m == MODE_FREEZE);
+	fx_set_visible(props, "tf_memory", m == MODE_ECHO || m == MODE_GHOST || m == MODE_SLIT);
 	return true;
-}
-
-static obs_property_t *slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
-			      double step, const char *suffix)
-{
-	obs_property_t *p = obs_properties_add_float_slider(props, key, obs_module_text(text), min, max, step);
-	if (suffix)
-		obs_property_float_set_suffix(p, suffix);
-	return p;
 }
 
 static bool freeze_clicked(obs_properties_t *props, obs_property_t *property, void *data)
@@ -678,23 +664,23 @@ static obs_properties_t *time_properties(void *data)
 	p = obs_properties_add_int_slider(props, "tf_echo_count", obs_module_text("TimeFx.EchoCount"), 1, MAX_ECHO, 1);
 	p = obs_properties_add_int_slider(props, "tf_echo_spacing", obs_module_text("TimeFx.EchoSpacing"), 1, 30, 1);
 	obs_property_int_set_suffix(p, obs_module_text("TimeFx.FramesSuffix"));
-	slider(props, "tf_echo_decay", "Distort.Decay", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "tf_echo_decay", "Distort.Decay", 0.0, 100.0, 0.1, "%");
 
-	slider(props, "tf_fb_decay", "TimeFx.Persistence", 0.0, 99.5, 0.1, "%");
+	fx_slider(props, "tf_fb_decay", "TimeFx.Persistence", 0.0, 99.5, 0.1, "%");
 	p = obs_properties_add_list(props, "tf_fb_blend", obs_module_text("Fx.BlendMode"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(p, obs_module_text("Fx.Blend.Normal"), 1);
 	obs_property_list_add_int(p, obs_module_text("TimeFx.Blend.Lighten"), 2);
 	obs_property_list_add_int(p, obs_module_text("Fx.Blend.Add"), 3);
 	obs_property_list_add_int(p, obs_module_text("Fx.Blend.Screen"), 4);
-	slider(props, "tf_fb_offset_x", "TimeFx.OffsetX", -100.0, 100.0, 0.1, "px");
-	slider(props, "tf_fb_offset_y", "TimeFx.OffsetY", -100.0, 100.0, 0.1, "px");
-	slider(props, "tf_fb_scale", "TimeFx.Scale", 50.0, 150.0, 0.1, "%");
-	slider(props, "tf_fb_rotation", "TimeFx.Rotation", -45.0, 45.0, 0.1, "°");
+	fx_slider(props, "tf_fb_offset_x", "TimeFx.OffsetX", -100.0, 100.0, 0.1, "px");
+	fx_slider(props, "tf_fb_offset_y", "TimeFx.OffsetY", -100.0, 100.0, 0.1, "px");
+	fx_slider(props, "tf_fb_scale", "TimeFx.Scale", 50.0, 150.0, 0.1, "%");
+	fx_slider(props, "tf_fb_rotation", "TimeFx.Rotation", -45.0, 45.0, 0.1, "°");
 
 	p = obs_properties_add_int_slider(props, "tf_ghost_delay", obs_module_text("TimeFx.Delay"), 1, MAX_RING - 1, 1);
 	obs_property_int_set_suffix(p, obs_module_text("TimeFx.FramesSuffix"));
-	slider(props, "tf_ghost_opacity", "TimeFx.Opacity", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "tf_ghost_opacity", "TimeFx.Opacity", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_color(props, "tf_ghost_color", obs_module_text("Light.Tint"));
 	p = obs_properties_add_list(props, "tf_ghost_blend", obs_module_text("Fx.BlendMode"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
@@ -716,10 +702,10 @@ static obs_properties_t *time_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("TimeFx.SlitMap.Radial"), 4);
 	obs_property_set_modified_callback(p, mode_modified);
 	obs_properties_add_bool(props, "tf_slit_invert", obs_module_text("TimeFx.SlitInvert"));
-	slider(props, "tf_slit_angle", "LongShadow.Angle", -180.0, 180.0, 0.1, "°");
-	slider(props, "tf_slit_center_x", "Gradient.CenterX", -50.0, 150.0, 0.1, "%");
-	slider(props, "tf_slit_center_y", "Gradient.CenterY", -50.0, 150.0, 0.1, "%");
-	slider(props, "tf_slit_radius", "Distort.Radius", 1.0, 400.0, 0.1, "%");
+	fx_slider(props, "tf_slit_angle", "LongShadow.Angle", -180.0, 180.0, 0.1, "°");
+	fx_slider(props, "tf_slit_center_x", "Gradient.CenterX", -50.0, 150.0, 0.1, "%");
+	fx_slider(props, "tf_slit_center_y", "Gradient.CenterY", -50.0, 150.0, 0.1, "%");
+	fx_slider(props, "tf_slit_radius", "Distort.Radius", 1.0, 400.0, 0.1, "%");
 
 	p = obs_properties_add_int_slider(props, "tf_strobe", obs_module_text("TimeFx.Strobe"), 1, 120, 1);
 	obs_property_int_set_suffix(p, obs_module_text("TimeFx.FramesSuffix"));

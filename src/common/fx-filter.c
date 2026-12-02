@@ -381,6 +381,11 @@ obs_property_t *fx_slider(obs_properties_t *props, const char *key, const char *
 	return p;
 }
 
+void fx_set_visible(obs_properties_t *props, const char *key, bool visible)
+{
+	obs_property_set_visible(obs_properties_get(props, key), visible);
+}
+
 void fx_add_blend_list(obs_properties_t *props, const char *key)
 {
 	// Values match blend_rgb() in fx-common.effect and are stored in

@@ -261,34 +261,20 @@ static void composite_defaults(obs_data_t *settings)
 	obs_data_release(tmp);
 }
 
-static void vis(obs_properties_t *props, const char *key, bool visible)
-{
-	obs_property_set_visible(obs_properties_get(props, key), visible);
-}
-
 static bool composite_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(p);
 	const int layer = (int)obs_data_get_int(settings, "cm_layer_type");
-	vis(props, "cm_layer_source", layer == LAYER_SOURCE);
-	vis(props, "cm_layer_image", layer == LAYER_IMAGE);
+	fx_set_visible(props, "cm_layer_source", layer == LAYER_SOURCE);
+	fx_set_visible(props, "cm_layer_image", layer == LAYER_IMAGE);
 	const int mask = (int)obs_data_get_int(settings, "cm_mask_type");
-	vis(props, "cm_mask_source", mask == MASK_LUMA || mask == MASK_ALPHA);
-	vis(props, "cm_mask_invert", mask != MASK_NONE);
-	vis(props, "cm_mask_layer", mask != MASK_NONE);
+	fx_set_visible(props, "cm_mask_source", mask == MASK_LUMA || mask == MASK_ALPHA);
+	fx_set_visible(props, "cm_mask_invert", mask != MASK_NONE);
+	fx_set_visible(props, "cm_mask_layer", mask != MASK_NONE);
 	gradient_set_visible(props, CM_GRADIENT, mask == MASK_GRADIENT);
 	if (mask == MASK_GRADIENT)
 		gradient_refresh_visibility(props, CM_GRADIENT, settings);
 	return true;
-}
-
-static obs_property_t *slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
-			      double step, const char *suffix)
-{
-	obs_property_t *p = obs_properties_add_float_slider(props, key, obs_module_text(text), min, max, step);
-	if (suffix)
-		obs_property_float_set_suffix(p, suffix);
-	return p;
 }
 
 static obs_property_t *source_list(obs_properties_t *props, const char *key, const char *text)
@@ -319,7 +305,7 @@ static obs_properties_t *composite_properties(void *data)
 	obs_properties_add_path(g, "cm_layer_image", obs_module_text("Composite.LayerImage"), OBS_PATH_FILE,
 				"Images (*.png *.jpg *.jpeg *.bmp *.tga *.gif *.webp *.psd);;All files (*.*)", NULL);
 	fx_add_blend_list(g, "cm_blend");
-	slider(g, "cm_opacity", "Composite.Opacity", 0.0, 100.0, 0.1, "%");
+	fx_slider(g, "cm_opacity", "Composite.Opacity", 0.0, 100.0, 0.1, "%");
 	p = obs_properties_add_list(g, "cm_composite", obs_module_text("Composite.Mode"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(p, obs_module_text("Composite.Mode.Over"), 1);
@@ -338,10 +324,10 @@ static obs_properties_t *composite_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("Composite.Placement.Fill"), PLACE_FILL);
 	obs_property_list_add_int(p, obs_module_text("Composite.Placement.Tile"), PLACE_TILE);
 	obs_property_list_add_int(p, obs_module_text("Composite.Placement.Original"), PLACE_ORIGINAL);
-	slider(g, "cm_x", "Composite.PositionX", -100.0, 200.0, 0.1, "%");
-	slider(g, "cm_y", "Composite.PositionY", -100.0, 200.0, 0.1, "%");
-	slider(g, "cm_scale", "Composite.Scale", 1.0, 1000.0, 0.1, "%");
-	slider(g, "cm_rotation", "Composite.Rotation", -360.0, 360.0, 0.1, "°");
+	fx_slider(g, "cm_x", "Composite.PositionX", -100.0, 200.0, 0.1, "%");
+	fx_slider(g, "cm_y", "Composite.PositionY", -100.0, 200.0, 0.1, "%");
+	fx_slider(g, "cm_scale", "Composite.Scale", 1.0, 1000.0, 0.1, "%");
+	fx_slider(g, "cm_rotation", "Composite.Rotation", -360.0, 360.0, 0.1, "°");
 	obs_properties_add_group(props, "cm_place_group", obs_module_text("Composite.PlacementGroup"), OBS_GROUP_NORMAL,
 				 g);
 

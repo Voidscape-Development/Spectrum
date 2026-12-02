@@ -65,9 +65,6 @@ void tr_add_easing_property(obs_properties_t *props);
 void tr_edge_defaults(obs_data_t *settings, int mode, double width, double intensity);
 void tr_add_edge_properties(obs_properties_t *props, fx_filter_t *fx, const char *width_suffix, double max_width);
 
-obs_property_t *tr_slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
-			  double step, const char *suffix);
-
 #ifdef __cplusplus
 }
 #endif

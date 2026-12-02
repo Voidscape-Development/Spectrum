@@ -312,15 +312,6 @@ static void color_tools_defaults(obs_data_t *settings)
 	obs_data_set_default_bool(settings, "ct_dither", true);
 }
 
-static obs_property_t *slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
-			      double step, const char *suffix)
-{
-	obs_property_t *p = obs_properties_add_float_slider(props, key, obs_module_text(text), min, max, step);
-	if (suffix)
-		obs_property_float_set_suffix(p, suffix);
-	return p;
-}
-
 static bool curve_channel_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(p);
@@ -366,20 +357,20 @@ static obs_properties_t *color_tools_properties(void *data)
 	char key[64];
 
 	obs_properties_t *basic = obs_properties_create();
-	slider(basic, "ct_exposure", "ColorTools.Exposure", -5.0, 5.0, 0.01, " EV");
-	slider(basic, "ct_temperature", "ColorTools.Temperature", -100.0, 100.0, 0.1, NULL);
-	slider(basic, "ct_tint", "ColorTools.Tint", -100.0, 100.0, 0.1, NULL);
-	slider(basic, "ct_contrast", "ColorTools.Contrast", -100.0, 100.0, 0.1, NULL);
-	slider(basic, "ct_saturation", "ColorTools.Saturation", -100.0, 100.0, 0.1, NULL);
-	slider(basic, "ct_vibrance", "ColorTools.Vibrance", -100.0, 100.0, 0.1, NULL);
+	fx_slider(basic, "ct_exposure", "ColorTools.Exposure", -5.0, 5.0, 0.01, " EV");
+	fx_slider(basic, "ct_temperature", "ColorTools.Temperature", -100.0, 100.0, 0.1, NULL);
+	fx_slider(basic, "ct_tint", "ColorTools.Tint", -100.0, 100.0, 0.1, NULL);
+	fx_slider(basic, "ct_contrast", "ColorTools.Contrast", -100.0, 100.0, 0.1, NULL);
+	fx_slider(basic, "ct_saturation", "ColorTools.Saturation", -100.0, 100.0, 0.1, NULL);
+	fx_slider(basic, "ct_vibrance", "ColorTools.Vibrance", -100.0, 100.0, 0.1, NULL);
 	obs_properties_add_group(props, "ct_basic_group", obs_module_text("ColorTools.Basic"), OBS_GROUP_NORMAL, basic);
 
 	obs_properties_t *levels = obs_properties_create();
-	slider(levels, "ct_in_black", "ColorTools.InBlack", 0.0, 100.0, 0.1, "%");
-	slider(levels, "ct_in_white", "ColorTools.InWhite", 0.0, 100.0, 0.1, "%");
-	slider(levels, "ct_gamma", "GradientMap.Gamma", 0.1, 5.0, 0.01, NULL);
-	slider(levels, "ct_out_black", "ColorTools.OutBlack", 0.0, 100.0, 0.1, "%");
-	slider(levels, "ct_out_white", "ColorTools.OutWhite", 0.0, 100.0, 0.1, "%");
+	fx_slider(levels, "ct_in_black", "ColorTools.InBlack", 0.0, 100.0, 0.1, "%");
+	fx_slider(levels, "ct_in_white", "ColorTools.InWhite", 0.0, 100.0, 0.1, "%");
+	fx_slider(levels, "ct_gamma", "GradientMap.Gamma", 0.1, 5.0, 0.01, NULL);
+	fx_slider(levels, "ct_out_black", "ColorTools.OutBlack", 0.0, 100.0, 0.1, "%");
+	fx_slider(levels, "ct_out_white", "ColorTools.OutWhite", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_group(props, "ct_levels_group", obs_module_text("ColorTools.Levels"), OBS_GROUP_NORMAL,
 				 levels);
 
@@ -397,7 +388,7 @@ static obs_properties_t *color_tools_properties(void *data)
 	for (int ch = 0; ch < 4; ch++)
 		for (int i = 0; i < CURVE_POINTS; i++) {
 			curve_key(key, sizeof(key), ch, i);
-			slider(curves, key, point_labels[i], 0.0, 100.0, 0.1, "%");
+			fx_slider(curves, key, point_labels[i], 0.0, 100.0, 0.1, "%");
 		}
 	obs_properties_add_group(props, "ct_curves_group", obs_module_text("ColorTools.Curves"), OBS_GROUP_NORMAL,
 				 curves);
@@ -414,28 +405,28 @@ static obs_properties_t *color_tools_properties(void *data)
 	obs_property_set_modified_callback(p, hsl_range_modified);
 	for (int r = 0; r < HSL_RANGES; r++) {
 		snprintf(key, sizeof(key), "ct_hsl_%d_h", r);
-		slider(hsl, key, "ColorTools.Hue", -180.0, 180.0, 0.1, "°");
+		fx_slider(hsl, key, "ColorTools.Hue", -180.0, 180.0, 0.1, "°");
 		snprintf(key, sizeof(key), "ct_hsl_%d_s", r);
-		slider(hsl, key, "ColorTools.Saturation", -100.0, 100.0, 0.1, NULL);
+		fx_slider(hsl, key, "ColorTools.Saturation", -100.0, 100.0, 0.1, NULL);
 		snprintf(key, sizeof(key), "ct_hsl_%d_l", r);
-		slider(hsl, key, "ColorTools.Lightness", -100.0, 100.0, 0.1, NULL);
+		fx_slider(hsl, key, "ColorTools.Lightness", -100.0, 100.0, 0.1, NULL);
 	}
 	obs_properties_add_group(props, "ct_hsl_group", obs_module_text("ColorTools.Hsl"), OBS_GROUP_NORMAL, hsl);
 
 	obs_properties_t *split = obs_properties_create();
 	obs_properties_add_color(split, "ct_split_shadows", obs_module_text("ColorTools.SplitShadows"));
 	obs_properties_add_color(split, "ct_split_highlights", obs_module_text("ColorTools.SplitHighlights"));
-	slider(split, "ct_split_balance", "ColorTools.SplitBalance", -100.0, 100.0, 0.1, NULL);
-	slider(split, "ct_split_amount", "Fx.Amount", 0.0, 100.0, 0.1, "%");
+	fx_slider(split, "ct_split_balance", "ColorTools.SplitBalance", -100.0, 100.0, 0.1, NULL);
+	fx_slider(split, "ct_split_amount", "Fx.Amount", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_group(props, "ct_split_group", obs_module_text("ColorTools.Split"), OBS_GROUP_NORMAL, split);
 
 	obs_properties_t *lut = obs_properties_create();
 	obs_properties_add_path(lut, "ct_lut_file", obs_module_text("ColorTools.LutFile"), OBS_PATH_FILE,
 				"Cube LUT (*.cube);;", NULL);
-	slider(lut, "ct_lut_amount", "Fx.Amount", 0.0, 100.0, 0.1, "%");
+	fx_slider(lut, "ct_lut_amount", "Fx.Amount", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_group(props, "ct_lut_group", obs_module_text("ColorTools.Lut"), OBS_GROUP_NORMAL, lut);
 
-	slider(props, "ct_amount", "ColorTools.Mix", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "ct_amount", "ColorTools.Mix", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_bool(props, "ct_dither", obs_module_text("Gradient.Dither"));
 	if (data)
 		obs_properties_add_button2(props, "ct_reset", obs_module_text("ColorTools.Reset"), reset_clicked, data);

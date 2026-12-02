@@ -207,10 +207,10 @@ static obs_properties_t *luma_wipe_properties(void *data)
 	obs_property_list_insert_string(p, 0, "None", "");
 
 	tr_add_easing_property(props);
-	tr_slider(props, "lw_scale", "Noise.Scale", 4.0, 4000.0, 1.0, "px");
-	tr_slider(props, "lw_seed", "Noise.Seed", 0.0, 1000.0, 1.0, NULL);
-	tr_slider(props, "lw_softness", "Transition.Softness", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "lw_contrast", "LumaWipe.Contrast", 10.0, 400.0, 0.1, "%");
+	fx_slider(props, "lw_scale", "Noise.Scale", 4.0, 4000.0, 1.0, "px");
+	fx_slider(props, "lw_seed", "Noise.Seed", 0.0, 1000.0, 1.0, NULL);
+	fx_slider(props, "lw_softness", "Transition.Softness", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "lw_contrast", "LumaWipe.Contrast", 10.0, 400.0, 0.1, "%");
 	obs_properties_add_bool(props, "lw_invert", obs_module_text("LumaWipe.Invert"));
 
 	tr_add_edge_properties(props, fx, "%", 50.0);

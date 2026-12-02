@@ -46,10 +46,10 @@ static obs_properties_t *gradient_wipe_properties(void *data)
 	obs_property_set_modified_callback(p, type_modified);
 
 	tr_add_easing_property(props);
-	tr_slider(props, "gw_angle", "Gradient.Angle", -360.0, 360.0, 0.1, "°");
-	tr_slider(props, "gw_center_x", "Gradient.CenterX", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "gw_center_y", "Gradient.CenterY", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "gw_softness", "Transition.Softness", 0.0, 2000.0, 0.5, "px");
+	fx_slider(props, "gw_angle", "Gradient.Angle", -360.0, 360.0, 0.1, "°");
+	fx_slider(props, "gw_center_x", "Gradient.CenterX", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "gw_center_y", "Gradient.CenterY", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "gw_softness", "Transition.Softness", 0.0, 2000.0, 0.5, "px");
 	obs_properties_add_bool(props, "gw_reverse", obs_module_text("Transition.Reverse"));
 
 	tr_add_edge_properties(props, fx, "px", 1000.0);

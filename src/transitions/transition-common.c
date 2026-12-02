@@ -97,15 +97,6 @@ enum gs_color_space tr_video_get_color_space(void *data, size_t count, const enu
  * Properties
  * --------------------------------------------------------------------- */
 
-obs_property_t *tr_slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
-			  double step, const char *suffix)
-{
-	obs_property_t *p = obs_properties_add_float_slider(props, key, obs_module_text(text), min, max, step);
-	if (suffix)
-		obs_property_float_set_suffix(p, suffix);
-	return p;
-}
-
 void tr_defaults_common(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "tr_easing", TR_EASE_SMOOTH);
@@ -161,8 +152,8 @@ void tr_add_edge_properties(obs_properties_t *props, fx_filter_t *fx, const char
 	obs_property_set_long_description(p, obs_module_text("Transition.EdgeStyle.Description"));
 
 	obs_properties_add_color_alpha(group, "tr_edge_color", obs_module_text("Transition.EdgeColor"));
-	tr_slider(group, "tr_edge_width", "Transition.EdgeWidth", 0.0, max_width, 0.1, width_suffix);
-	tr_slider(group, "tr_edge_intensity", "Transition.EdgeIntensity", 0.0, 400.0, 0.1, "%");
+	fx_slider(group, "tr_edge_width", "Transition.EdgeWidth", 0.0, max_width, 0.1, width_suffix);
+	fx_slider(group, "tr_edge_intensity", "Transition.EdgeIntensity", 0.0, 400.0, 0.1, "%");
 	obs_properties_add_group(props, "tr_edge_group", obs_module_text("Transition.EdgeGroup"), OBS_GROUP_NORMAL,
 				 group);
 
