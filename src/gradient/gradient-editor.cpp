@@ -866,13 +866,10 @@ extern "C" void gradient_editor_open(gradient_t *g)
 	obs_source_t *owner = g ? obs_source_get_ref(g->owner) : nullptr;
 	if (!owner)
 		return;
-	QWidget *parent = static_cast<QWidget *>(obs_frontend_get_main_window());
-	{
-		GradientEditorDialog dialog(g, parent);
-		if (dialog.exec() == QDialog::Accepted)
-			dialog.apply();
-		else
-			dialog.restore();
-	}
+	GradientEditorDialog dialog(g, static_cast<QWidget *>(obs_frontend_get_main_window()));
+	if (dialog.exec() == QDialog::Accepted)
+		dialog.apply();
+	else
+		dialog.restore();
 	obs_source_release(owner);
 }
