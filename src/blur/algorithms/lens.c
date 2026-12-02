@@ -7,14 +7,6 @@
 
 static const int lens_quality_samples[] = {32, 80, 160, 320};
 
-void set_lens_blur_types(obs_properties_t *props)
-{
-	obs_property_t *p = obs_properties_get(props, "blur_type");
-	obs_property_list_clear(p);
-	obs_property_list_add_int(p, obs_module_text(TYPE_AREA_LABEL), TYPE_AREA);
-	obs_property_list_add_int(p, obs_module_text(TYPE_DEPTH_LABEL), TYPE_DEPTH);
-}
-
 void lens_setup_callbacks(blur_filter_data_t *data)
 {
 	data->video_render = render_video_lens;
@@ -30,33 +22,6 @@ void load_effect_lens(blur_filter_data_t *filter)
 /* ------------------------------------------------------------------------
  * Shared helpers
  * --------------------------------------------------------------------- */
-
-blur_filter_data_t *blur_move_peer(blur_filter_data_t *data, float *t, float *fade)
-{
-	*t = 0.0f;
-	*fade = 1.0f;
-	if (!move_get_transition_filter)
-		return NULL;
-	obs_source_t *filter_to = NULL;
-	const float f = move_get_transition_filter(data->context, &filter_to);
-	if (f <= 0.0f)
-		return NULL;
-
-	if (filter_to) {
-		blur_filter_data_t *data_to = NULL;
-		if (strcmp(obs_source_get_unversioned_id(filter_to), obs_source_get_unversioned_id(data->context)) == 0)
-			data_to = obs_obj_get_data(filter_to);
-		if (data_to && data_to->blur_algorithm == data->blur_algorithm &&
-		    data_to->blur_type == data->blur_type) {
-			*t = f;
-			return data_to;
-		}
-		*fade = f > 0.5f ? 1.0f - (f - 0.5f) * 2.0f : 1.0f - f * 2.0f;
-	} else {
-		*fade = 1.0f - f;
-	}
-	return NULL;
-}
 
 void blur_fx_float(gs_effect_t *effect, const char *name, float value)
 {
@@ -102,11 +67,11 @@ void blur_fx_set_linear_common(blur_filter_data_t *data, gs_effect_t *effect, ui
 gs_texture_t *blur_fx_draw(gs_effect_t *effect, const char *technique, gs_texrender_t **texrender,
 			   enum gs_color_format format, uint32_t width, uint32_t height)
 {
-	*texrender = blur_create_or_reset_texrender(*texrender, format);
+	*texrender = create_or_reset_texrender(*texrender, format);
 
 	const bool previous_srgb = gs_framebuffer_srgb_enabled();
 	gs_enable_framebuffer_srgb(false);
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
 	bool rendered = false;
 	if (gs_texrender_begin(*texrender, width, height)) {
@@ -120,12 +85,6 @@ gs_texture_t *blur_fx_draw(gs_effect_t *effect, const char *technique, gs_texren
 	gs_blend_state_pop();
 	gs_enable_framebuffer_srgb(previous_srgb);
 	return rendered ? gs_texrender_get_texture(*texrender) : NULL;
-}
-
-void blur_passthrough(blur_filter_data_t *data, gs_texture_t *texture)
-{
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-	blur_texrender_set_texture(texture, data->output_texrender);
 }
 
 /* ------------------------------------------------------------------------
@@ -164,7 +123,7 @@ static void lens_resolve_params(blur_filter_data_t *data, struct lens_params *p)
 {
 	lens_params_from(data, p);
 	float t, fade;
-	blur_filter_data_t *to = blur_move_peer(data, &t, &fade);
+	blur_filter_data_t *to = blur_move_peer(data, true, &t, &fade);
 	if (to) {
 		struct lens_params q;
 		lens_params_from(to, &q);

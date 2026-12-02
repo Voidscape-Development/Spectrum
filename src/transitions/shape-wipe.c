@@ -180,22 +180,12 @@ static void shape_wipe_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data
 static const struct tr_def shape_wipe_def = {
 	.fx =
 		{
+			.name = "ShapeWipeTransition",
 			.effect_file = "shaders/transitions/shape-wipe.effect",
 			.gradient_prefix = TR_EDGE_PREFIX,
 			.set_params = shape_wipe_set_params,
 		},
 };
-
-static const char *shape_wipe_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("ShapeWipeTransition");
-}
-
-static void *shape_wipe_create(obs_data_t *settings, obs_source_t *source)
-{
-	return tr_create(&shape_wipe_def, settings, source);
-}
 
 static void shape_wipe_defaults(obs_data_t *settings)
 {
@@ -248,30 +238,21 @@ static obs_properties_t *shape_wipe_properties(void *data)
 
 	tr_add_easing_property(props);
 	obs_properties_add_int_slider(props, "sw_points", obs_module_text("ShapeWipe.Points"), 3, 24, 1);
-	tr_slider(props, "sw_inner", "ShapeWipe.Inner", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "sw_inner", "ShapeWipe.Inner", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_int_slider(props, "sw_sides", obs_module_text("ShapeWipe.Sides"), 3, 24, 1);
-	tr_slider(props, "sw_center_x", "Gradient.CenterX", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "sw_center_y", "Gradient.CenterY", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "sw_rotation", "ShapeWipe.Rotation", -360.0, 360.0, 0.1, "°");
-	tr_slider(props, "sw_spin", "ShapeWipe.Spin", -1080.0, 1080.0, 0.1, "°");
+	fx_slider(props, "sw_center_x", "Gradient.CenterX", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "sw_center_y", "Gradient.CenterY", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "sw_rotation", "ShapeWipe.Rotation", -360.0, 360.0, 0.1, "°");
+	fx_slider(props, "sw_spin", "ShapeWipe.Spin", -1080.0, 1080.0, 0.1, "°");
 	obs_properties_add_bool(props, "sw_stretch", obs_module_text("ShapeWipe.Stretch"));
-	tr_slider(props, "sw_softness", "Transition.Softness", 0.0, 1000.0, 0.5, "px");
+	fx_slider(props, "sw_softness", "Transition.Softness", 0.0, 1000.0, 0.5, "px");
 
 	tr_add_edge_properties(props, fx, "px", 500.0);
 	return props;
 }
 
 struct obs_source_info spectrum_shape_wipe_transition = {
-	.id = "spectrum_shape_wipe_transition",
-	.type = OBS_SOURCE_TYPE_TRANSITION,
-	.get_name = shape_wipe_name,
-	.create = shape_wipe_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = tr_video_render,
-	.audio_render = tr_audio_render,
+	TR_INFO("spectrum_shape_wipe_transition", shape_wipe_def),
 	.get_properties = shape_wipe_properties,
 	.get_defaults = shape_wipe_defaults,
-	.video_get_color_space = tr_video_get_color_space,
 };

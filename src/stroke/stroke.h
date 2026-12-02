@@ -1,11 +1,11 @@
 #pragma once
 
 #include "stroke-types.h"
-#include "obs-utils.h"
 
 void load_jump_flood_sdf_effect(stroke_filter_data_t *filter);
-void render_padded_input(stroke_filter_data_t *data);
-void render_cropped_output(stroke_filter_data_t *data);
-void render_jf_field(stroke_filter_data_t *data, float extent);
-void render_jf_arc(stroke_filter_data_t *data);
-void render_jf_distance(stroke_filter_data_t *data);
+bool stroke_is_inner(const stroke_filter_data_t *data);
+bool stroke_is_contour(const stroke_filter_data_t *data);
+bool stroke_has_dashes(const stroke_filter_data_t *data);
+// struct stroke_ops callbacks.
+void stroke_draw(void *data);
+void stroke_output(void *data);

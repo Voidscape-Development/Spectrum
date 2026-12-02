@@ -1,23 +1,21 @@
 #pragma once
-#include <obs-module.h>
-#include <graphics/matrix4.h>
+#include "../common/obs-utils.h"
+#include "base-filter.h"
 
-#include <util/base.h>
-#include <util/dstr.h>
-#include <util/darray.h>
-#include <util/platform.h>
+#include <graphics/vec4.h>
 
-#include <stdio.h>
-
-extern gs_texrender_t *mask_create_or_reset_texrender(gs_texrender_t *render);
-gs_texrender_t *mask_create_or_reset_texrender_high(gs_texrender_t *render);
-extern void mask_set_blending_parameters();
-extern void label_indent(char *label, const char *label_text);
-extern void mask_set_render_parameters();
-extern bool mask_add_source_to_list(void *data, obs_source_t *source);
-gs_effect_t *mask_load_shader_effect(gs_effect_t *effect, const char *effect_file_path);
-extern char *mask_load_shader_from_file(const char *file_name);
-extern void mask_setting_visibility(const char *prop_name, bool visible, obs_properties_t *props);
-extern void mask_texrender_set_texture(gs_texture_t *source, gs_texrender_t *dest);
+void label_indent(char *label, const char *label_text);
 extern float (*move_get_transition_filter)(obs_source_t *filter_from, obs_source_t **filter_to);
-extern bool mask_get_item_crop(obs_source_t *source, struct vec4 *crop);
+// Crop (left, top, right, bottom in source pixels) the source's scene item applies. Render thread.
+bool mask_get_item_crop(obs_source_t *source, struct vec4 *crop);
+
+// Updates base's size from the filter target and begins the filter pass.
+// Returns false when nothing should be drawn (HDR sources are passed through).
+bool mask_filter_begin(base_filter_data_t *base);
+// Draws the filter pass begun by mask_filter_begin with alpha blending.
+void mask_filter_end(base_filter_data_t *base, gs_effect_t *effect, const char *technique);
+// Sets a float2 uniform (if the effect has it) to base's size.
+void mask_set_uv_size(gs_eparam_t *param, const base_filter_data_t *base);
+// Renders `source` in its own color space into *render, which is (re)created
+// as needed and kept for the next frame. Returns the texture, or NULL.
+gs_texture_t *mask_render_source(gs_texrender_t **render, obs_source_t *source);

@@ -18,8 +18,8 @@ void render_video_temporal(blur_filter_data_t *data)
 
 	texture = blend_composite(texture, data);
 
-	if (data->param_temporal_image) {
-		gs_effect_set_texture(data->param_temporal_image, texture);
+	if (data->param_image) {
+		gs_effect_set_texture(data->param_image, texture);
 	}
 
 	if (data->param_temporal_current_weight) {
@@ -43,24 +43,11 @@ void render_video_temporal(blur_filter_data_t *data)
 		gs_effect_set_texture(data->param_temporal_prior_image, prior_texture);
 	}
 
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-
-	blur_set_blending_parameters();
-
-	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
-		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, "Draw"))
-			gs_draw_sprite(texture, 0, data->width, data->height);
-		gs_texrender_end(data->output_texrender);
-	}
-
-	gs_blend_state_pop();
-
 	// Keep this frame's result as next frame's history.
-	gs_texture_t *result = gs_texrender_get_texture(data->output_texrender);
+	gs_texture_t *result = blur_draw(data, effect, texture, &data->output_texrender);
 	if (result) {
-		data->temporal_history = blur_create_or_reset_texrender(data->temporal_history, data->color_format);
-		blur_texrender_set_texture(result, data->temporal_history);
+		data->temporal_history = create_or_reset_texrender(data->temporal_history, data->color_format);
+		texrender_set_texture(result, data->temporal_history);
 		data->temporal_prior_stored = true;
 	}
 }
@@ -68,7 +55,7 @@ void render_video_temporal(blur_filter_data_t *data)
 void load_effect_temporal(blur_filter_data_t *filter)
 {
 	const struct effect_param_binding params[] = {
-		EFFECT_PARAM("image", filter->param_temporal_image),
+		EFFECT_PARAM("image", filter->param_image),
 		EFFECT_PARAM("prior_image", filter->param_temporal_prior_image),
 		EFFECT_PARAM("current_weight", filter->param_temporal_current_weight),
 		EFFECT_PARAM("clear_threshold", filter->param_temporal_clear_threshold),

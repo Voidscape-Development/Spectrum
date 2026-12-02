@@ -1,13 +1,6 @@
 #include "frosted.h"
 #include "lens.h"
 
-void set_frosted_blur_types(obs_properties_t *props)
-{
-	obs_property_t *p = obs_properties_get(props, "blur_type");
-	obs_property_list_clear(p);
-	obs_property_list_add_int(p, obs_module_text(TYPE_AREA_LABEL), TYPE_AREA);
-}
-
 void frosted_setup_callbacks(blur_filter_data_t *data)
 {
 	data->video_render = render_video_frosted;
@@ -44,7 +37,7 @@ static void frost_resolve_params(blur_filter_data_t *data, struct frost_params *
 {
 	frost_params_from(data, p);
 	float t, fade;
-	blur_filter_data_t *to = blur_move_peer(data, &t, &fade);
+	blur_filter_data_t *to = blur_move_peer(data, true, &t, &fade);
 	if (to) {
 		struct frost_params q;
 		frost_params_from(to, &q);

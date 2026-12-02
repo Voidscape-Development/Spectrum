@@ -29,7 +29,7 @@ Each one is available as a filter on a source, or as a standalone source that dr
 ### Spectrum Mask (filter)
 - **Shape masks:** rectangle (with rounded corners), circle, ellipse, regular polygon, star, heart and squircle/superformula, with feathering and scene-relative positioning.
 - **Source and image masks:** use another source's alpha, a color channel or luminance as a mask.
-- **Gradient**, **feather** and **SVG / icon** masks.
+- **Gradient**, **feather** and **SVG** masks.
 - **Chroma key** and an alpha-wipe mask for transitions.
 - **Alpha or adjustment mode:** a mask either cuts the source out, or applies brightness, contrast, saturation and hue adjustments inside it.
 
@@ -106,7 +106,7 @@ Scene transitions that blend in linear light, dither their output, keep HDR valu
 
 ## Building
 
-Spectrum uses the standard OBS plugin CMake build system. It needs the OBS frontend API, Qt 6 (Widgets, Svg, Xml), libcurl and nlohmann_json.
+Spectrum uses the standard OBS plugin CMake build system. It needs the OBS frontend API and Qt 6 (Widgets, Svg).
 
 ```sh
 cmake --preset ubuntu-x86_64

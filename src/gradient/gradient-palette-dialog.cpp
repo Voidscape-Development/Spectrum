@@ -77,13 +77,13 @@ protected:
 		const double cell = r.width() / (double)_colors.size();
 		for (size_t i = 0; i < _colors.size(); i++) {
 			const uint32_t c = _colors[i];
+			const QColor col(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF);
 			const QRectF cr(r.left() + cell * (double)i, r.top(), cell, swatch_h);
-			p.fillRect(cr, QColor(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF));
+			p.fillRect(cr, col);
 			if (i < _weights.size()) {
-				const QString share = QString::number(std::lround(_weights[i] * 100.0f)) + "%";
-				const QColor col(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF);
 				p.setPen(col.lightnessF() > 0.55 ? Qt::black : Qt::white);
-				p.drawText(cr, Qt::AlignCenter, share);
+				p.drawText(cr, Qt::AlignCenter,
+					   QString::number(std::lround(_weights[i] * 100.0f)) + "%");
 			}
 		}
 		p.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -116,7 +116,7 @@ bool add_source(void *param, obs_source_t *source)
 
 class PaletteDialog : public QDialog {
 public:
-	PaletteDialog(gradient_t *g, QWidget *parent) : QDialog(parent), _gradient(g)
+	PaletteDialog(obs_source_t *owner, QWidget *parent) : QDialog(parent)
 	{
 		setWindowTitle(T("Gradient.Palette.Title"));
 		auto *layout = new QVBoxLayout(this);
@@ -124,7 +124,7 @@ public:
 		layout->addLayout(form);
 
 		_source = new QComboBox(this);
-		SourceList list{g->owner, {}};
+		SourceList list{owner, {}};
 		obs_enum_scenes(add_source, &list);
 		obs_enum_sources(add_source, &list);
 		for (const std::string &name : list.names)
@@ -200,7 +200,6 @@ private:
 		_ok->setEnabled(!_colors.empty());
 	}
 
-	gradient_t *_gradient;
 	QComboBox *_source;
 	QSpinBox *_count;
 	QComboBox *_order;
@@ -215,17 +214,18 @@ private:
 
 extern "C" void gradient_palette_dialog_open(gradient_t *g)
 {
-	if (!g || !g->owner)
+	// Keep the source (and so `g`) alive while the modal dialog runs.
+	obs_source_t *owner = g ? obs_source_get_ref(g->owner) : nullptr;
+	if (!owner)
 		return;
-	QWidget *parent = static_cast<QWidget *>(obs_frontend_get_main_window());
-	PaletteDialog dialog(g, parent);
-	if (dialog.exec() != QDialog::Accepted || dialog.colors().empty())
-		return;
-
-	// Edit the source's own settings (so the shape and mesh size are
-	// known), then let it re-read them.
-	obs_data_t *settings = obs_source_get_settings(g->owner);
-	gradient_apply_palette(settings, g->prefix, dialog.colors().data(), dialog.colors().size());
-	obs_source_update(g->owner, nullptr);
-	obs_data_release(settings);
+	PaletteDialog dialog(owner, static_cast<QWidget *>(obs_frontend_get_main_window()));
+	if (dialog.exec() == QDialog::Accepted && !dialog.colors().empty()) {
+		// Edit the source's own settings (so the shape and mesh size
+		// are known), then let it re-read them.
+		obs_data_t *settings = obs_source_get_settings(owner);
+		gradient_apply_palette(settings, g->prefix, dialog.colors().data(), dialog.colors().size());
+		obs_source_update(owner, nullptr);
+		obs_data_release(settings);
+	}
+	obs_source_release(owner);
 }

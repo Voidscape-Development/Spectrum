@@ -2,7 +2,6 @@
 
 #include <graphics/vec2.h>
 #include <util/bmem.h>
-#include <util/dstr.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -52,7 +51,7 @@ float gradient_linear_to_srgb(float v)
 	return v <= 0.0031308f ? v * 12.92f : 1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
 }
 
-static void linear_to_oklab(const float rgb[3], float lab[3])
+void gradient_linear_to_oklab(const float rgb[3], float lab[3])
 {
 	const float l = 0.4122214708f * rgb[0] + 0.5363325363f * rgb[1] + 0.0514459929f * rgb[2];
 	const float m = 0.2119034982f * rgb[0] + 0.6806995451f * rgb[1] + 0.1073969566f * rgb[2];
@@ -63,7 +62,7 @@ static void linear_to_oklab(const float rgb[3], float lab[3])
 	lab[2] = 0.0259040371f * l_ + 0.7827717662f * m_ - 0.8086757660f * s_;
 }
 
-static void oklab_to_linear(const float lab[3], float rgb[3])
+void gradient_oklab_to_linear(const float lab[3], float rgb[3])
 {
 	const float l_ = lab[0] + 0.3963377774f * lab[1] + 0.2158037573f * lab[2];
 	const float m_ = lab[0] - 0.1055613458f * lab[1] - 0.0638541728f * lab[2];
@@ -91,7 +90,7 @@ static float clamp01(float v)
 // hue, instead of clipping channels (which shifts the hue).
 static void oklab_to_linear_gamut_mapped(const float lab[3], float rgb[3])
 {
-	oklab_to_linear(lab, rgb);
+	gradient_oklab_to_linear(lab, rgb);
 	if (in_gamut(rgb)) {
 		for (int i = 0; i < 3; i++)
 			rgb[i] = clamp01(rgb[i]);
@@ -105,7 +104,7 @@ static void oklab_to_linear_gamut_mapped(const float lab[3], float rgb[3])
 		const float mid = (lo + hi) * 0.5f;
 		test[1] = lab[1] * mid;
 		test[2] = lab[2] * mid;
-		oklab_to_linear(test, rgb);
+		gradient_oklab_to_linear(test, rgb);
 		if (in_gamut(rgb))
 			lo = mid;
 		else
@@ -113,7 +112,7 @@ static void oklab_to_linear_gamut_mapped(const float lab[3], float rgb[3])
 	}
 	test[1] = lab[1] * lo;
 	test[2] = lab[2] * lo;
-	oklab_to_linear(test, rgb);
+	gradient_oklab_to_linear(test, rgb);
 	for (int i = 0; i < 3; i++)
 		rgb[i] = clamp01(rgb[i]);
 }
@@ -151,7 +150,7 @@ static void to_space(uint32_t color, enum gradient_interp interp, float out[4])
 	}
 
 	float lab[3];
-	linear_to_oklab(lin, lab);
+	gradient_linear_to_oklab(lin, lab);
 	if (interp == GRADIENT_INTERP_OKLAB) {
 		out[0] = lab[0];
 		out[1] = lab[1];
@@ -597,6 +596,28 @@ void gradient_apply_palette(obs_data_t *settings, const char *prefix, const uint
  * Lifetime, defaults and update
  * --------------------------------------------------------------------- */
 
+#define FNV_BASIS 1469598103934665603ull
+
+static uint64_t fnv(uint64_t hash, const void *data, size_t size)
+{
+	const uint8_t *bytes = data;
+	for (size_t i = 0; i < size; i++)
+		hash = (hash ^ bytes[i]) * 1099511628211ull;
+	return hash;
+}
+
+static void mesh_destroy_buffers(gradient_t *g)
+{
+	gs_vertexbuffer_destroy(g->mesh_vb);
+	gs_indexbuffer_destroy(g->mesh_ib);
+	gs_texture_destroy(g->mesh_tex);
+	gs_texrender_destroy(g->mesh_texrender);
+	g->mesh_vb = NULL;
+	g->mesh_ib = NULL;
+	g->mesh_tex = NULL;
+	g->mesh_texrender = NULL;
+}
+
 void gradient_init(gradient_t *g, obs_source_t *owner, const char *prefix)
 {
 	memset(g, 0, sizeof(*g));
@@ -620,24 +641,14 @@ void gradient_init(gradient_t *g, obs_source_t *owner, const char *prefix)
 void gradient_free(gradient_t *g)
 {
 	obs_enter_graphics();
-	if (g->lut_texture)
-		gs_texture_destroy(g->lut_texture);
-	if (g->effect)
-		gs_effect_destroy(g->effect);
-	if (g->fill_texrender)
-		gs_texrender_destroy(g->fill_texrender);
-	gs_vertexbuffer_destroy(g->mesh_vb);
-	gs_indexbuffer_destroy(g->mesh_ib);
-	gs_texture_destroy(g->mesh_tex);
-	gs_texrender_destroy(g->mesh_texrender);
+	gs_texture_destroy(g->lut_texture);
+	gs_effect_destroy(g->effect);
+	gs_texrender_destroy(g->fill_texrender);
+	mesh_destroy_buffers(g);
 	obs_leave_graphics();
 	g->lut_texture = NULL;
 	g->effect = NULL;
 	g->fill_texrender = NULL;
-	g->mesh_vb = NULL;
-	g->mesh_ib = NULL;
-	g->mesh_tex = NULL;
-	g->mesh_texrender = NULL;
 
 	bfree(g->lut_pending);
 	g->lut_pending = NULL;
@@ -726,10 +737,7 @@ void gradient_update(gradient_t *g, obs_data_t *settings)
 
 	// Only re-bake when the stops or blending changed: animated settings
 	// can update a source every frame.
-	uint64_t hash = 1469598103934665603ull;
-	const uint8_t *bytes = (const uint8_t *)stops;
-	for (size_t i = 0; i < sizeof(struct gradient_stop) * count; i++)
-		hash = (hash ^ bytes[i]) * 1099511628211ull;
+	uint64_t hash = fnv(FNV_BASIS, stops, sizeof(struct gradient_stop) * count);
 	hash = (hash ^ (uint64_t)interp) * 1099511628211ull;
 	hash = (hash ^ (uint64_t)count) * 1099511628211ull;
 
@@ -746,6 +754,16 @@ void gradient_update(gradient_t *g, obs_data_t *settings)
 /* ------------------------------------------------------------------------
  * Properties
  * --------------------------------------------------------------------- */
+
+const char *const gradient_interp_names[GRADIENT_INTERP_SRGB] = {
+	"Gradient.Interpolation.Oklab",
+	"Gradient.Interpolation.OklchShorter",
+	"Gradient.Interpolation.OklchLonger",
+	"Gradient.Interpolation.OklchIncreasing",
+	"Gradient.Interpolation.OklchDecreasing",
+	"Gradient.Interpolation.LinearRgb",
+	"Gradient.Interpolation.Srgb",
+};
 
 static void set_visible(obs_properties_t *props, const char *name, bool visible)
 {
@@ -897,6 +915,17 @@ static bool edit_stops_clicked(obs_properties_t *props, obs_property_t *p, void 
 	return true;
 }
 
+// Adds an int list of the locale texts `items`, valued from 1.
+static obs_property_t *add_list(obs_properties_t *group, const char *name, const char *text_id,
+				const char *const *items, int count)
+{
+	obs_property_t *p = obs_properties_add_list(group, name, obs_module_text(text_id), OBS_COMBO_TYPE_LIST,
+						    OBS_COMBO_FORMAT_INT);
+	for (int i = 0; i < count; i++)
+		obs_property_list_add_int(p, obs_module_text(items[i]), i + 1);
+	return p;
+}
+
 static obs_property_t *add_float(obs_properties_t *group, const char *name, const char *text_id, double min, double max,
 				 double step, const char *suffix)
 {
@@ -906,10 +935,24 @@ static obs_property_t *add_float(obs_properties_t *group, const char *name, cons
 	return p;
 }
 
+// Adds the color and position of a mesh or free point, whose keys are
+// "<base>color", "<base>x" and "<base>y".
+static void add_point(obs_properties_t *props, const char *base, const char *label)
+{
+	char key[128], text[128];
+	snprintf(key, sizeof(key), "%scolor", base);
+	obs_properties_add_color_alpha(props, key, label);
+	for (int axis = 0; axis < 2; axis++) {
+		snprintf(key, sizeof(key), "%s%c", base, "xy"[axis]);
+		snprintf(text, sizeof(text), "%s %c", label, "XY"[axis]);
+		obs_property_t *p = obs_properties_add_float_slider(props, key, text, -50.0, 150.0, 0.1);
+		obs_property_float_set_suffix(p, "%");
+	}
+}
+
 static void add_mesh_properties(obs_properties_t *props, const char *prefix, gradient_t *g)
 {
-	char kbuf[128];
-	char text[128];
+	char kbuf[128], base[128], text[128];
 	obs_property_t *p;
 	obs_properties_t *mesh = obs_properties_create();
 
@@ -932,15 +975,7 @@ static void add_mesh_properties(obs_properties_t *props, const char *prefix, gra
 	for (int r = 0; r < GRADIENT_MESH_MAX; r++) {
 		for (int c = 0; c < GRADIENT_MESH_MAX; c++) {
 			snprintf(text, sizeof(text), "%s %d,%d", point_text, r + 1, c + 1);
-			obs_properties_add_color_alpha(mesh, mesh_key(kbuf, prefix, r, c, "color"), text);
-			snprintf(text, sizeof(text), "%s %d,%d X", point_text, r + 1, c + 1);
-			p = obs_properties_add_float_slider(mesh, mesh_key(kbuf, prefix, r, c, "x"), text, -50.0, 150.0,
-							    0.1);
-			obs_property_float_set_suffix(p, "%");
-			snprintf(text, sizeof(text), "%s %d,%d Y", point_text, r + 1, c + 1);
-			p = obs_properties_add_float_slider(mesh, mesh_key(kbuf, prefix, r, c, "y"), text, -50.0, 150.0,
-							    0.1);
-			obs_property_float_set_suffix(p, "%");
+			add_point(mesh, mesh_key(base, prefix, r, c, ""), text);
 		}
 	}
 
@@ -951,13 +986,7 @@ static void add_mesh_properties(obs_properties_t *props, const char *prefix, gra
 	obs_property_set_long_description(p, obs_module_text("Gradient.Points.Softness.Description"));
 	for (int i = 0; i < GRADIENT_POINTS_MAX; i++) {
 		snprintf(text, sizeof(text), "%s %d", point_text, i + 1);
-		obs_properties_add_color_alpha(mesh, point_key(kbuf, prefix, i, "color"), text);
-		snprintf(text, sizeof(text), "%s %d X", point_text, i + 1);
-		p = obs_properties_add_float_slider(mesh, point_key(kbuf, prefix, i, "x"), text, -50.0, 150.0, 0.1);
-		obs_property_float_set_suffix(p, "%");
-		snprintf(text, sizeof(text), "%s %d Y", point_text, i + 1);
-		p = obs_properties_add_float_slider(mesh, point_key(kbuf, prefix, i, "y"), text, -50.0, 150.0, 0.1);
-		obs_property_float_set_suffix(p, "%");
+		add_point(mesh, point_key(base, prefix, i, ""), text);
 	}
 
 	obs_properties_add_group(props, KEY("mesh_group"), obs_module_text("Gradient.MeshGroup"), OBS_GROUP_NORMAL,
@@ -979,18 +1008,12 @@ void gradient_properties_ex(obs_properties_t *props, const char *prefix, gradien
 	obs_properties_t *group = obs_properties_create();
 
 	if (!map) {
-		p = obs_properties_add_list(group, KEY("shape"), obs_module_text("Gradient.Shape"), OBS_COMBO_TYPE_LIST,
-					    OBS_COMBO_FORMAT_INT);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Linear"), GRADIENT_SHAPE_LINEAR);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Reflected"), GRADIENT_SHAPE_REFLECTED);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Radial"), GRADIENT_SHAPE_RADIAL);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Elliptical"), GRADIENT_SHAPE_ELLIPTICAL);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Conic"), GRADIENT_SHAPE_CONIC);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Spiral"), GRADIENT_SHAPE_SPIRAL);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Diamond"), GRADIENT_SHAPE_DIAMOND);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Corners"), GRADIENT_SHAPE_CORNERS);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Mesh"), GRADIENT_SHAPE_MESH);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Points"), GRADIENT_SHAPE_POINTS);
+		static const char *const shapes[] = {"Gradient.Shape.Linear",  "Gradient.Shape.Reflected",
+						     "Gradient.Shape.Radial",  "Gradient.Shape.Elliptical",
+						     "Gradient.Shape.Conic",   "Gradient.Shape.Spiral",
+						     "Gradient.Shape.Diamond", "Gradient.Shape.Corners",
+						     "Gradient.Shape.Mesh",    "Gradient.Shape.Points"};
+		p = add_list(group, KEY("shape"), "Gradient.Shape", shapes, GRADIENT_SHAPE_POINTS);
 		obs_property_set_modified_callback2(p, shape_modified, (void *)prefix);
 	}
 
@@ -1000,72 +1023,53 @@ void gradient_properties_ex(obs_properties_t *props, const char *prefix, gradien
 				       colors_from_source_clicked, g);
 	obs_property_set_long_description(p, obs_module_text("Gradient.ColorsFromSource.Description"));
 
-	p = obs_properties_add_list(group, KEY("interp"), obs_module_text("Gradient.Interpolation"),
-				    OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.Oklab"), GRADIENT_INTERP_OKLAB);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.OklchShorter"),
-				  GRADIENT_INTERP_OKLCH_SHORTER);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.OklchLonger"),
-				  GRADIENT_INTERP_OKLCH_LONGER);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.OklchIncreasing"),
-				  GRADIENT_INTERP_OKLCH_INCREASING);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.OklchDecreasing"),
-				  GRADIENT_INTERP_OKLCH_DECREASING);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.LinearRgb"), GRADIENT_INTERP_LINEAR_RGB);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.Srgb"), GRADIENT_INTERP_SRGB);
+	p = add_list(group, KEY("interp"), "Gradient.Interpolation", gradient_interp_names, GRADIENT_INTERP_SRGB);
 	obs_property_set_long_description(p, obs_module_text("Gradient.Interpolation.Description"));
+	static const char *const repeats[] = {"Gradient.Repeat.Pad", "Gradient.Repeat.Repeat",
+					      "Gradient.Repeat.Mirror"};
+	add_list(group, KEY("repeat"), "Gradient.Repeat", repeats, GRADIENT_REPEAT_MIRROR);
 
-	p = obs_properties_add_list(group, KEY("repeat"), obs_module_text("Gradient.Repeat"), OBS_COMBO_TYPE_LIST,
-				    OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Repeat.Pad"), GRADIENT_REPEAT_PAD);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Repeat.Repeat"), GRADIENT_REPEAT_REPEAT);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Repeat.Mirror"), GRADIENT_REPEAT_MIRROR);
-
-	if (map) {
-		add_float(group, KEY("offset"), "Gradient.Offset", -100.0, 100.0, 0.1, "%");
-		obs_properties_add_group(props, KEY("group"), obs_module_text("Gradient.Group"), OBS_GROUP_NORMAL,
-					 group);
-		obs_properties_t *anim = obs_properties_create();
-		add_float(anim, KEY("anim_scroll"), "Gradient.Anim.Scroll", -5.0, 5.0, 0.01, "/s");
-		add_float(anim, KEY("anim_hue"), "Gradient.Anim.Hue", -360.0, 360.0, 0.1, "°/s");
-		add_float(anim, KEY("hue_shift"), "Gradient.HueShift", -180.0, 180.0, 0.1, "°");
-		obs_properties_add_group(props, KEY("anim_group"), obs_module_text("Gradient.AnimGroup"),
-					 OBS_GROUP_NORMAL, anim);
-		return;
+	if (!map) {
+		add_float(group, KEY("center_x"), "Gradient.CenterX", -100.0, 200.0, 0.1, "%");
+		add_float(group, KEY("center_y"), "Gradient.CenterY", -100.0, 200.0, 0.1, "%");
+		add_float(group, KEY("angle"), "Gradient.Angle", -360.0, 360.0, 0.1, "°");
+		add_float(group, KEY("scale"), "Gradient.Scale", 1.0, 1000.0, 0.1, "%");
+		add_float(group, KEY("aspect"), "Gradient.Aspect", 10.0, 1000.0, 0.1, "%");
+		add_float(group, KEY("focal_x"), "Gradient.FocalX", -95.0, 95.0, 0.1, "%");
+		add_float(group, KEY("focal_y"), "Gradient.FocalY", -95.0, 95.0, 0.1, "%");
+		add_float(group, KEY("twist"), "Gradient.Twist", -10.0, 10.0, 0.01, NULL);
+		obs_properties_add_int_slider(group, KEY("repetitions"), obs_module_text("Gradient.Repetitions"), 1, 32,
+					      1);
 	}
-
-	add_float(group, KEY("center_x"), "Gradient.CenterX", -100.0, 200.0, 0.1, "%");
-	add_float(group, KEY("center_y"), "Gradient.CenterY", -100.0, 200.0, 0.1, "%");
-	add_float(group, KEY("angle"), "Gradient.Angle", -360.0, 360.0, 0.1, "°");
-	add_float(group, KEY("scale"), "Gradient.Scale", 1.0, 1000.0, 0.1, "%");
-	add_float(group, KEY("aspect"), "Gradient.Aspect", 10.0, 1000.0, 0.1, "%");
-	add_float(group, KEY("focal_x"), "Gradient.FocalX", -95.0, 95.0, 0.1, "%");
-	add_float(group, KEY("focal_y"), "Gradient.FocalY", -95.0, 95.0, 0.1, "%");
-	add_float(group, KEY("twist"), "Gradient.Twist", -10.0, 10.0, 0.01, NULL);
-	obs_properties_add_int_slider(group, KEY("repetitions"), obs_module_text("Gradient.Repetitions"), 1, 32, 1);
 	add_float(group, KEY("offset"), "Gradient.Offset", -100.0, 100.0, 0.1, "%");
-
-	obs_properties_add_color_alpha(group, KEY("corner_tl"), obs_module_text("Gradient.Corner.TopLeft"));
-	obs_properties_add_color_alpha(group, KEY("corner_tr"), obs_module_text("Gradient.Corner.TopRight"));
-	obs_properties_add_color_alpha(group, KEY("corner_bl"), obs_module_text("Gradient.Corner.BottomLeft"));
-	obs_properties_add_color_alpha(group, KEY("corner_br"), obs_module_text("Gradient.Corner.BottomRight"));
-	obs_properties_add_bool(group, KEY("corner_smooth"), obs_module_text("Gradient.Corner.Smooth"));
-
+	if (!map) {
+		obs_properties_add_color_alpha(group, KEY("corner_tl"), obs_module_text("Gradient.Corner.TopLeft"));
+		obs_properties_add_color_alpha(group, KEY("corner_tr"), obs_module_text("Gradient.Corner.TopRight"));
+		obs_properties_add_color_alpha(group, KEY("corner_bl"), obs_module_text("Gradient.Corner.BottomLeft"));
+		obs_properties_add_color_alpha(group, KEY("corner_br"), obs_module_text("Gradient.Corner.BottomRight"));
+		obs_properties_add_bool(group, KEY("corner_smooth"), obs_module_text("Gradient.Corner.Smooth"));
+	}
 	obs_properties_add_group(props, KEY("group"), obs_module_text("Gradient.Group"), OBS_GROUP_NORMAL, group);
 
 	/* Mesh and free points */
-	add_mesh_properties(props, prefix, g);
+	if (!map)
+		add_mesh_properties(props, prefix, g);
 
 	/* Animation */
 	obs_properties_t *anim = obs_properties_create();
-	add_float(anim, KEY("anim_rotate"), "Gradient.Anim.Rotate", -360.0, 360.0, 0.1, "°/s");
+	if (!map)
+		add_float(anim, KEY("anim_rotate"), "Gradient.Anim.Rotate", -360.0, 360.0, 0.1, "°/s");
 	add_float(anim, KEY("anim_scroll"), "Gradient.Anim.Scroll", -5.0, 5.0, 0.01, "/s");
 	add_float(anim, KEY("anim_hue"), "Gradient.Anim.Hue", -360.0, 360.0, 0.1, "°/s");
 	add_float(anim, KEY("hue_shift"), "Gradient.HueShift", -180.0, 180.0, 0.1, "°");
-	add_float(anim, KEY("drift_amount"), "Gradient.Drift", 0.0, 100.0, 0.1, "%");
-	add_float(anim, KEY("drift_speed"), "Gradient.DriftSpeed", 0.0, 10.0, 0.01, "x");
+	if (!map) {
+		add_float(anim, KEY("drift_amount"), "Gradient.Drift", 0.0, 100.0, 0.1, "%");
+		add_float(anim, KEY("drift_speed"), "Gradient.DriftSpeed", 0.0, 10.0, 0.01, "x");
+	}
 	obs_properties_add_group(props, KEY("anim_group"), obs_module_text("Gradient.AnimGroup"), OBS_GROUP_NORMAL,
 				 anim);
+	if (map)
+		return;
 
 	/* Finish */
 	obs_properties_t *finish = obs_properties_create();
@@ -1131,6 +1135,21 @@ static bool ensure_lut(gradient_t *g)
 	return g->lut_texture != NULL;
 }
 
+// The parameters of gradient.effect, looked up once when it is loaded.
+#define EFFECT_PARAMS(X)                                                                                         \
+	X(lut) X(lut_size) X(size) X(center) X(axis) X(inv_radius) X(focal) X(shape) X(repeat_mode) X(offset)   \
+	X(repetitions) X(twist) X(hue_shift) X(corner_tl) X(corner_tr) X(corner_bl) X(corner_br) X(corner_space) \
+	X(corner_smooth) X(mesh_data) X(mesh_dims) X(mesh_smooth) X(mesh_image) X(point_color0) X(point_color1)  \
+	X(point_color2) X(point_color3) X(point_color4) X(point_color5) X(point_color6) X(point_color7)          \
+	X(point_pos0) X(point_pos1) X(point_pos2) X(point_pos3) X(point_pos4) X(point_pos5) X(point_pos6)        \
+	X(point_pos7) X(point_count) X(point_power) X(opacity) X(grain_amount) X(grain_size) X(grain_seed)       \
+	X(dither_step)
+#define PARAM_ENUM(name) P_##name,
+#define PARAM_NAME(name) #name,
+enum effect_param { EFFECT_PARAMS(PARAM_ENUM) P_COUNT };
+static const char *const param_names[] = {EFFECT_PARAMS(PARAM_NAME)};
+_Static_assert(P_COUNT == GRADIENT_EFFECT_PARAMS, "GRADIENT_EFFECT_PARAMS out of sync");
+
 static bool ensure_resources(gradient_t *g)
 {
 	if (!g->effect) {
@@ -1144,27 +1163,27 @@ static bool ensure_resources(gradient_t *g)
 		bfree(path);
 		if (!g->effect)
 			return false;
+		for (int i = 0; i < P_COUNT; i++)
+			g->params[i] = gs_effect_get_param_by_name(g->effect, param_names[i]);
 	}
 	return ensure_lut(g);
 }
 
-static void set_float(gs_effect_t *e, const char *name, float v)
+// Setters that skip parameters the effect doesn't have.
+static void set_float(gs_eparam_t *p, float v)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, name);
 	if (p)
 		gs_effect_set_float(p, v);
 }
 
-static void set_int(gs_effect_t *e, const char *name, int v)
+static void set_int(gs_eparam_t *p, int v)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, name);
 	if (p)
 		gs_effect_set_int(p, v);
 }
 
-static void set_vec2(gs_effect_t *e, const char *name, float x, float y)
+static void set_vec2(gs_eparam_t *p, float x, float y)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, name);
 	if (p) {
 		struct vec2 v;
 		vec2_set(&v, x, y);
@@ -1172,14 +1191,19 @@ static void set_vec2(gs_effect_t *e, const char *name, float x, float y)
 	}
 }
 
-static void set_vec4(gs_effect_t *e, const char *name, const float c[4])
+static void set_vec4(gs_eparam_t *p, const float c[4])
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, name);
 	if (p) {
 		struct vec4 v;
 		vec4_set(&v, c[0], c[1], c[2], c[3]);
 		gs_effect_set_vec4(p, &v);
 	}
+}
+
+static void set_texture(gs_eparam_t *p, gs_texture_t *tex)
+{
+	if (p)
+		gs_effect_set_texture(p, tex);
 }
 
 /* ------------------------------------------------------------------------
@@ -1416,18 +1440,6 @@ static void mesh_fill_vertices(const struct mesh_snapshot *m, float w, float h, 
 			vec2_set(&param[(size_t)b * nu + a], us[a], vs[b]);
 }
 
-static void mesh_destroy_buffers(gradient_t *g)
-{
-	gs_vertexbuffer_destroy(g->mesh_vb);
-	gs_indexbuffer_destroy(g->mesh_ib);
-	gs_texture_destroy(g->mesh_tex);
-	gs_texrender_destroy(g->mesh_texrender);
-	g->mesh_vb = NULL;
-	g->mesh_ib = NULL;
-	g->mesh_tex = NULL;
-	g->mesh_texrender = NULL;
-}
-
 static void push_quad(uint32_t *indices, size_t *n, int nu, int a, int b)
 {
 	const uint32_t i0 = (uint32_t)(b * nu + a), i1 = i0 + 1, i2 = i0 + (uint32_t)nu, i3 = i2 + 1;
@@ -1488,6 +1500,12 @@ static enum gradient_interp blend_space(const gradient_t *g)
 	return is_lch(g->interp) ? GRADIENT_INTERP_OKLAB : g->interp;
 }
 
+// The shader's corner_space value for a blend space.
+static int space_index(enum gradient_interp space)
+{
+	return space == GRADIENT_INTERP_SRGB ? 0 : (space == GRADIENT_INTERP_LINEAR_RGB ? 1 : 2);
+}
+
 static void to_space_premul(uint32_t color, enum gradient_interp space, float out[4])
 {
 	to_space(color, space, out);
@@ -1544,14 +1562,6 @@ static bool mesh_upload_colors(gradient_t *g, const struct mesh_snapshot *m)
 	return g->mesh_tex != NULL;
 }
 
-static uint64_t fnv(uint64_t hash, const void *data, size_t size)
-{
-	const uint8_t *bytes = data;
-	for (size_t i = 0; i < size; i++)
-		hash = (hash ^ bytes[i]) * 1099511628211ull;
-	return hash;
-}
-
 // Renders the mesh colors (linear, straight alpha, float) into an image of
 // the output's size, when anything changed, and binds it. Graphics thread.
 static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
@@ -1563,11 +1573,10 @@ static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
 	if (g->mesh_vb && (g->mesh_vb_cols != m.cols || g->mesh_vb_rows != m.rows))
 		mesh_destroy_buffers(g);
 
-	uint64_t hash = 1469598103934665603ull;
-	hash = fnv(hash, &m, sizeof(m));
+	uint64_t hash = fnv(FNV_BASIS, &m, sizeof(m));
 	hash = fnv(hash, &width, sizeof(width));
 	hash = fnv(hash, &height, sizeof(height));
-	const int space = (int)blend_space(g);
+	const enum gradient_interp space = blend_space(g);
 	hash = fnv(hash, &space, sizeof(space));
 	const int smooth = g->corner_smooth ? 1 : 0;
 	hash = fnv(hash, &smooth, sizeof(smooth));
@@ -1584,13 +1593,10 @@ static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
 			g->mesh_texrender = gs_texrender_create(GS_RGBA32F, GS_ZS_NONE);
 		gs_texrender_reset(g->mesh_texrender);
 
-		gs_eparam_t *p = gs_effect_get_param_by_name(g->effect, "mesh_data");
-		if (p)
-			gs_effect_set_texture(p, g->mesh_tex);
-		set_vec2(g->effect, "mesh_dims", (float)m.cols, (float)m.rows);
-		set_float(g->effect, "mesh_smooth", (float)smooth);
-		set_int(g->effect, "corner_space",
-			space == GRADIENT_INTERP_SRGB ? 0 : (space == GRADIENT_INTERP_LINEAR_RGB ? 1 : 2));
+		set_texture(g->params[P_mesh_data], g->mesh_tex);
+		set_vec2(g->params[P_mesh_dims], (float)m.cols, (float)m.rows);
+		set_float(g->params[P_mesh_smooth], (float)smooth);
+		set_int(g->params[P_corner_space], space_index(space));
 
 		const bool previous = gs_framebuffer_srgb_enabled();
 		gs_enable_framebuffer_srgb(false);
@@ -1621,15 +1627,12 @@ static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
 		g->mesh_hash = hash;
 	}
 
-	gs_eparam_t *p = gs_effect_get_param_by_name(g->effect, "mesh_image");
-	if (p)
-		gs_effect_set_texture(p, gs_texrender_get_texture(g->mesh_texrender));
+	set_texture(g->params[P_mesh_image], gs_texrender_get_texture(g->mesh_texrender));
 	return true;
 }
 
 static void points_set_params(gradient_t *g, float w, float h)
 {
-	gs_effect_t *e = g->effect;
 	int count;
 	uint32_t colors[GRADIENT_POINTS_MAX];
 	float pos[GRADIENT_POINTS_MAX][2];
@@ -1641,7 +1644,6 @@ static void points_set_params(gradient_t *g, float w, float h)
 
 	const enum gradient_interp space = blend_space(g);
 	const float amount = g->drift_amount * 0.12f;
-	char name[32];
 	for (int i = 0; i < GRADIENT_POINTS_MAX; i++) {
 		float c[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 		float x = 0.0f, y = 0.0f;
@@ -1654,16 +1656,14 @@ static void points_set_params(gradient_t *g, float w, float h)
 				y += amount * drift_wave(100 + i, 1, g->time_drift);
 			}
 		}
-		snprintf(name, sizeof(name), "point_color%d", i);
-		set_vec4(e, name, c);
-		snprintf(name, sizeof(name), "point_pos%d", i);
-		set_vec2(e, name, x * w, y * h);
+		set_vec4(g->params[P_point_color0 + i], c);
+		set_vec2(g->params[P_point_pos0 + i], x * w, y * h);
 	}
-	set_int(e, "point_count", count);
+	set_int(g->params[P_point_count], count);
 	// Softness sets the falloff of the inverse distance weights: high
 	// powers give nearly flat cells, low ones wide, soft blends.
 	const float hard = 1.0f - g->point_softness;
-	set_float(e, "point_power", 2.0f + 6.0f * hard * hard);
+	set_float(g->params[P_point_power], 2.0f + 6.0f * hard * hard);
 }
 
 static float farthest_corner(float cx, float cy, float w, float h)
@@ -1674,50 +1674,37 @@ static float farthest_corner(float cx, float cy, float w, float h)
 
 static void set_params(gradient_t *g, uint32_t width, uint32_t height, float dither_step)
 {
-	gs_effect_t *e = g->effect;
+	gs_eparam_t **p = g->params;
 	const float w = (float)width, h = (float)height;
 	const float cx = g->center_x * w, cy = g->center_y * h;
 	const float angle = g->angle + g->time_rotate;
 	const float ca = cosf(angle), sa = sinf(angle);
 	const float sqrt_aspect = sqrtf(g->aspect);
 
-	float inv_rx = 1.0f, inv_ry = 1.0f;
+	// Radii of the shapes that the aspect setting stretches (0: none).
+	float inv_rx = 1.0f, inv_ry = 1.0f, rx = 0.0f, ry = 0.0f, k;
 	switch (g->shape) {
-	case GRADIENT_SHAPE_LINEAR: {
-		const float len = fmaxf((fabsf(w * ca) + fabsf(h * sa)) * g->scale, 1e-3f);
-		inv_rx = inv_ry = 1.0f / len;
+	case GRADIENT_SHAPE_LINEAR:
+	case GRADIENT_SHAPE_REFLECTED:
+		inv_rx = inv_ry = (g->shape == GRADIENT_SHAPE_REFLECTED ? 2.0f : 1.0f) /
+				  fmaxf((fabsf(w * ca) + fabsf(h * sa)) * g->scale, 1e-3f);
+		break;
+	case GRADIENT_SHAPE_RADIAL:
+		rx = ry = fmaxf(farthest_corner(cx, cy, w, h) * g->scale, 1e-3f);
+		break;
+	case GRADIENT_SHAPE_ELLIPTICAL:
+	case GRADIENT_SHAPE_DIAMOND:
+		k = g->shape == GRADIENT_SHAPE_DIAMOND ? 2.0f : (float)M_SQRT2;
+		rx = fmaxf(fmaxf(cx, w - cx) * k * g->scale, 1e-3f);
+		ry = fmaxf(fmaxf(cy, h - cy) * k * g->scale, 1e-3f);
+		break;
+	default:
+		inv_rx = inv_ry = 1.0f / fmaxf(farthest_corner(cx, cy, w, h), 1e-3f);
 		break;
 	}
-	case GRADIENT_SHAPE_REFLECTED: {
-		const float len = fmaxf((fabsf(w * ca) + fabsf(h * sa)) * g->scale, 1e-3f);
-		inv_rx = inv_ry = 2.0f / len;
-		break;
-	}
-	case GRADIENT_SHAPE_RADIAL: {
-		const float r = fmaxf(farthest_corner(cx, cy, w, h) * g->scale, 1e-3f);
-		inv_rx = 1.0f / (r * sqrt_aspect);
-		inv_ry = sqrt_aspect / r;
-		break;
-	}
-	case GRADIENT_SHAPE_ELLIPTICAL: {
-		const float rx = fmaxf(fmaxf(cx, w - cx) * (float)M_SQRT2 * g->scale, 1e-3f);
-		const float ry = fmaxf(fmaxf(cy, h - cy) * (float)M_SQRT2 * g->scale, 1e-3f);
+	if (rx > 0.0f) {
 		inv_rx = 1.0f / (rx * sqrt_aspect);
 		inv_ry = sqrt_aspect / ry;
-		break;
-	}
-	case GRADIENT_SHAPE_DIAMOND: {
-		const float rx = fmaxf(2.0f * fmaxf(cx, w - cx) * g->scale, 1e-3f);
-		const float ry = fmaxf(2.0f * fmaxf(cy, h - cy) * g->scale, 1e-3f);
-		inv_rx = 1.0f / (rx * sqrt_aspect);
-		inv_ry = sqrt_aspect / ry;
-		break;
-	}
-	default: {
-		const float r = fmaxf(farthest_corner(cx, cy, w, h), 1e-3f);
-		inv_rx = inv_ry = 1.0f / r;
-		break;
-	}
 	}
 
 	// Keep the focal point strictly inside the circle.
@@ -1728,58 +1715,46 @@ static void set_params(gradient_t *g, uint32_t width, uint32_t height, float dit
 		fy *= 0.95f / fl;
 	}
 
-	set_vec2(e, "size", w, h);
-	set_vec2(e, "center", cx, cy);
-	set_vec2(e, "axis", ca, sa);
-	set_vec2(e, "inv_radius", inv_rx, inv_ry);
-	set_vec2(e, "focal", fx, fy);
-	set_int(e, "shape", (int)g->shape);
+	set_vec2(p[P_size], w, h);
+	set_vec2(p[P_center], cx, cy);
+	set_vec2(p[P_axis], ca, sa);
+	set_vec2(p[P_inv_radius], inv_rx, inv_ry);
+	set_vec2(p[P_focal], fx, fy);
+	set_int(p[P_shape], (int)g->shape);
 	// Conic and spiral wrap around by nature: never pad them.
 	int repeat = (int)g->repeat;
 	if ((g->shape == GRADIENT_SHAPE_CONIC || g->shape == GRADIENT_SHAPE_SPIRAL) && g->repeat == GRADIENT_REPEAT_PAD)
 		repeat = GRADIENT_REPEAT_REPEAT;
-	set_int(e, "repeat_mode", repeat);
-	set_float(e, "offset", g->offset + g->time_scroll);
-	set_float(e, "repetitions", (float)g->repetitions);
-	set_float(e, "twist", g->twist);
-	set_float(e, "hue_shift", (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
-	set_float(e, "lut_size", (float)GRADIENT_LUT_SIZE);
-	set_float(e, "opacity", g->opacity);
-	set_float(e, "grain_amount", g->grain_amount * 0.2f);
-	set_float(e, "grain_size", g->grain_size);
-	set_float(e, "grain_seed", g->grain_seed);
-	set_float(e, "dither_step", g->dither ? dither_step : 0.0f);
+	set_int(p[P_repeat_mode], repeat);
+	set_float(p[P_offset], g->offset + g->time_scroll);
+	set_float(p[P_repetitions], (float)g->repetitions);
+	set_float(p[P_twist], g->twist);
+	set_float(p[P_hue_shift], (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
+	set_float(p[P_lut_size], (float)GRADIENT_LUT_SIZE);
+	set_float(p[P_opacity], g->opacity);
+	set_float(p[P_grain_amount], g->grain_amount * 0.2f);
+	set_float(p[P_grain_size], g->grain_size);
+	set_float(p[P_grain_seed], g->grain_seed);
+	set_float(p[P_dither_step], g->dither ? dither_step : 0.0f);
 
-	// Corner colors, premultiplied in the interpolation space. The OkLCh
-	// modes blend corners in Oklab (a hue path between four colors is
-	// not well defined).
-	enum gradient_interp corner_interp = blend_space(g);
-	int corner_space =
-		corner_interp == GRADIENT_INTERP_SRGB ? 0 : (corner_interp == GRADIENT_INTERP_LINEAR_RGB ? 1 : 2);
-	set_int(e, "corner_space", corner_space);
-	set_float(e, "corner_smooth", g->corner_smooth ? 1.0f : 0.0f);
-	static const char *corner_names[4] = {"corner_tl", "corner_tr", "corner_bl", "corner_br"};
+	// Corner colors, premultiplied in the interpolation space.
+	const enum gradient_interp corner_interp = blend_space(g);
+	set_int(p[P_corner_space], space_index(corner_interp));
+	set_float(p[P_corner_smooth], g->corner_smooth ? 1.0f : 0.0f);
 	for (int i = 0; i < 4; i++) {
 		float c[4];
-		to_space(g->corners[i], corner_interp, c);
-		c[0] *= c[3];
-		c[1] *= c[3];
-		c[2] *= c[3];
-		set_vec4(e, corner_names[i], c);
+		to_space_premul(g->corners[i], corner_interp, c);
+		set_vec4(p[P_corner_tl + i], c);
 	}
-
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, "lut");
-	if (p)
-		gs_effect_set_texture(p, g->lut_texture);
+	set_texture(p[P_lut], g->lut_texture);
 
 	// Every uniform must be set, whichever shape is drawn. The mesh ones
 	// are set again by mesh_prepare.
 	points_set_params(g, w, h);
-	set_vec2(e, "mesh_dims", 2.0f, 2.0f);
-	set_float(e, "mesh_smooth", 0.0f);
-	gs_eparam_t *image = gs_effect_get_param_by_name(e, "mesh_image");
-	if (image && g->mesh_texrender)
-		gs_effect_set_texture(image, gs_texrender_get_texture(g->mesh_texrender));
+	set_vec2(p[P_mesh_dims], 2.0f, 2.0f);
+	set_float(p[P_mesh_smooth], 0.0f);
+	if (g->mesh_texrender)
+		set_texture(p[P_mesh_image], gs_texrender_get_texture(g->mesh_texrender));
 }
 
 // The size of one quantisation step of the current render target, in
@@ -1867,12 +1842,11 @@ bool gradient_bind_lut(gradient_t *g, gs_effect_t *effect)
 {
 	if (!ensure_lut(g))
 		return false;
-	gs_eparam_t *p = gs_effect_get_param_by_name(effect, "gradient_lut");
-	if (p)
-		gs_effect_set_texture(p, g->lut_texture);
-	set_float(effect, "gradient_lut_size", (float)GRADIENT_LUT_SIZE);
-	set_float(effect, "gradient_offset", g->offset + g->time_scroll);
-	set_float(effect, "gradient_repeat", (float)g->repeat);
-	set_float(effect, "gradient_hue", (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
+	set_texture(gs_effect_get_param_by_name(effect, "gradient_lut"), g->lut_texture);
+	set_float(gs_effect_get_param_by_name(effect, "gradient_lut_size"), (float)GRADIENT_LUT_SIZE);
+	set_float(gs_effect_get_param_by_name(effect, "gradient_offset"), g->offset + g->time_scroll);
+	set_float(gs_effect_get_param_by_name(effect, "gradient_repeat"), (float)g->repeat);
+	set_float(gs_effect_get_param_by_name(effect, "gradient_hue"),
+		  (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
 	return true;
 }

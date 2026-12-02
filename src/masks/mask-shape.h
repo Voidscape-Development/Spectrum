@@ -57,17 +57,66 @@
 #define MASK_SHAPE_FEATHER_OUTER 4
 #define MASK_SHAPE_FEATHER_OUTER_LABEL "MaskFilter.Shape.Feather.Outer"
 
+// One shape's effect and its uniforms. Uniforms a shader doesn't declare stay
+// NULL and are skipped.
+struct shape_effect {
+	gs_effect_t *effect;
+
+	// Shared by (most) shapes
+	gs_eparam_t *uv_size;
+	gs_eparam_t *mask_position;
+	gs_eparam_t *global_position;
+	gs_eparam_t *global_scale;
+	gs_eparam_t *zoom;
+	gs_eparam_t *alpha_zero;
+	gs_eparam_t *invert;
+	gs_eparam_t *feather_amount;
+	gs_eparam_t *sin_rot; // "sin_theta" in the rectangle and superformula shaders
+	gs_eparam_t *cos_rot; // "cos_theta" in the rectangle and superformula shaders
+	gs_eparam_t *corner_radius;
+	gs_eparam_t *corner_style;
+	gs_eparam_t *squircle_exponent;
+	color_adj_params_t adj;
+
+	// Rectangle
+	gs_eparam_t *width;
+	gs_eparam_t *height;
+	gs_eparam_t *aspect_ratio;
+	gs_eparam_t *item_crop;
+	gs_eparam_t *feather_shift;
+	gs_eparam_t *aa_scale;
+	// Circle, polygon, star
+	gs_eparam_t *radius;
+	// Ellipse
+	gs_eparam_t *ellipse;
+	// Polygon
+	gs_eparam_t *num_sides;
+	gs_eparam_t *theta;
+	gs_eparam_t *theta_2;
+	gs_eparam_t *theta_s;
+	// Star
+	gs_eparam_t *an;
+	gs_eparam_t *en;
+	gs_eparam_t *acs;
+	gs_eparam_t *ecs;
+	// Heart
+	gs_eparam_t *size;
+	// Superformula
+	gs_eparam_t *a;
+	gs_eparam_t *b;
+	gs_eparam_t *m;
+	gs_eparam_t *n1;
+	gs_eparam_t *n2;
+	gs_eparam_t *n3;
+	gs_eparam_t *min_r;
+};
+
 struct mask_shape_data;
 typedef struct mask_shape_data mask_shape_data_t;
 
 struct mask_shape_data {
-	gs_effect_t *effect_rectangle_mask;
-	gs_effect_t *effect_circle_mask;
-	gs_effect_t *effect_polygon_mask;
-	gs_effect_t *effect_ellipse_mask;
-	gs_effect_t *effect_star_mask;
-	gs_effect_t *effect_heart_mask;
-	gs_effect_t *effect_super_mask;
+	// Indexed by shape type (SHAPE_RECTANGLE ... SHAPE_SUPERFORMULA).
+	struct shape_effect effects[SHAPE_SUPERFORMULA + 1];
 
 	float fWidth;
 	float fHeight;
@@ -128,231 +177,15 @@ struct mask_shape_data {
 	float n2;
 	float n3;
 	float min_r;
-
-	// Shader file params
-	gs_eparam_t *param_rectangle_image;
-	gs_eparam_t *param_rectangle_uv_size;
-	gs_eparam_t *param_rectangle_mask_position;
-	gs_eparam_t *param_rectangle_width;
-	gs_eparam_t *param_rectangle_height;
-	gs_eparam_t *param_rectangle_sin_theta;
-	gs_eparam_t *param_rectangle_cos_theta;
-	gs_eparam_t *param_global_position;
-	gs_eparam_t *param_global_scale;
-	gs_eparam_t *param_corner_radius;
-	gs_eparam_t *param_rectangle_item_crop;
-	gs_eparam_t *param_rectangle_alpha_zero;
-	gs_eparam_t *param_rectangle_corner_style;
-	gs_eparam_t *param_rectangle_squircle_exponent;
-	gs_eparam_t *param_rectangle_feather_shift;
-	gs_eparam_t *param_rectangle_feather_amount;
-	gs_eparam_t *param_rect_aspect_ratio;
-	gs_eparam_t *param_rectangle_aa_scale;
-	gs_eparam_t *param_rectangle_zoom;
-	gs_eparam_t *param_rectangle_min_brightness;
-	gs_eparam_t *param_rectangle_max_brightness;
-	gs_eparam_t *param_rectangle_min_contrast;
-	gs_eparam_t *param_rectangle_max_contrast;
-	gs_eparam_t *param_rectangle_min_saturation;
-	gs_eparam_t *param_rectangle_max_saturation;
-	gs_eparam_t *param_rectangle_min_hue_shift;
-	gs_eparam_t *param_rectangle_max_hue_shift;
-	gs_eparam_t *param_rectangle_invert;
-
-	gs_eparam_t *param_circle_image;
-	gs_eparam_t *param_circle_uv_size;
-	gs_eparam_t *param_circle_mask_position;
-	gs_eparam_t *param_circle_global_position;
-	gs_eparam_t *param_circle_global_scale;
-	gs_eparam_t *param_circle_radius;
-	gs_eparam_t *param_circle_zoom;
-	gs_eparam_t *param_circle_alpha_zero;
-	gs_eparam_t *param_circle_feather_amount;
-	gs_eparam_t *param_circle_min_brightness;
-	gs_eparam_t *param_circle_max_brightness;
-	gs_eparam_t *param_circle_min_contrast;
-	gs_eparam_t *param_circle_max_contrast;
-	gs_eparam_t *param_circle_min_saturation;
-	gs_eparam_t *param_circle_max_saturation;
-	gs_eparam_t *param_circle_min_hue_shift;
-	gs_eparam_t *param_circle_max_hue_shift;
-	gs_eparam_t *param_circle_invert;
-
-	gs_eparam_t *param_polygon_image;
-	gs_eparam_t *param_polygon_uv_size;
-	gs_eparam_t *param_polygon_mask_position;
-	gs_eparam_t *param_polygon_global_position;
-	gs_eparam_t *param_polygon_global_scale;
-	gs_eparam_t *param_polygon_zoom;
-	gs_eparam_t *param_polygon_radius;
-	gs_eparam_t *param_polygon_corner_radius;
-	gs_eparam_t *param_polygon_corner_style;
-	gs_eparam_t *param_polygon_squircle_exponent;
-	gs_eparam_t *param_polygon_num_sides;
-	gs_eparam_t *param_polygon_sin_rot;
-	gs_eparam_t *param_polygon_cos_rot;
-	gs_eparam_t *param_polygon_alpha_zero;
-	gs_eparam_t *param_polygon_theta;
-	gs_eparam_t *param_polygon_theta_2;
-	gs_eparam_t *param_polygon_theta_s;
-	gs_eparam_t *param_polygon_feather_amount;
-	gs_eparam_t *param_polygon_min_brightness;
-	gs_eparam_t *param_polygon_max_brightness;
-	gs_eparam_t *param_polygon_min_contrast;
-	gs_eparam_t *param_polygon_max_contrast;
-	gs_eparam_t *param_polygon_min_saturation;
-	gs_eparam_t *param_polygon_max_saturation;
-	gs_eparam_t *param_polygon_min_hue_shift;
-	gs_eparam_t *param_polygon_max_hue_shift;
-	gs_eparam_t *param_polygon_invert;
-
-	gs_eparam_t *param_ellipse_image;
-	gs_eparam_t *param_ellipse_uv_size;
-	gs_eparam_t *param_ellipse_mask_position;
-	gs_eparam_t *param_ellipse_global_position;
-	gs_eparam_t *param_ellipse_global_scale;
-	gs_eparam_t *param_ellipse_sin_rot;
-	gs_eparam_t *param_ellipse_cos_rot;
-	gs_eparam_t *param_ellipse_ellipse;
-	gs_eparam_t *param_ellipse_zoom;
-	gs_eparam_t *param_ellipse_alpha_zero;
-	gs_eparam_t *param_ellipse_feather_amount;
-	gs_eparam_t *param_ellipse_min_brightness;
-	gs_eparam_t *param_ellipse_max_brightness;
-	gs_eparam_t *param_ellipse_min_contrast;
-	gs_eparam_t *param_ellipse_max_contrast;
-	gs_eparam_t *param_ellipse_min_saturation;
-	gs_eparam_t *param_ellipse_max_saturation;
-	gs_eparam_t *param_ellipse_min_hue_shift;
-	gs_eparam_t *param_ellipse_max_hue_shift;
-	gs_eparam_t *param_ellipse_invert;
-
-	gs_eparam_t *param_star_image;
-	gs_eparam_t *param_star_uv_size;
-	gs_eparam_t *param_star_mask_position;
-	gs_eparam_t *param_star_global_position;
-	gs_eparam_t *param_star_global_scale;
-	gs_eparam_t *param_star_sin_rot;
-	gs_eparam_t *param_star_cos_rot;
-	gs_eparam_t *param_star_radius;
-	gs_eparam_t *param_star_corner_radius;
-	gs_eparam_t *param_star_corner_style;
-	gs_eparam_t *param_star_squircle_exponent;
-	gs_eparam_t *param_star_an;
-	gs_eparam_t *param_star_en;
-	gs_eparam_t *param_star_acs;
-	gs_eparam_t *param_star_ecs;
-	gs_eparam_t *param_star_zoom;
-	gs_eparam_t *param_star_alpha_zero;
-	gs_eparam_t *param_star_feather_amount;
-	gs_eparam_t *param_star_min_brightness;
-	gs_eparam_t *param_star_max_brightness;
-	gs_eparam_t *param_star_min_contrast;
-	gs_eparam_t *param_star_max_contrast;
-	gs_eparam_t *param_star_min_saturation;
-	gs_eparam_t *param_star_max_saturation;
-	gs_eparam_t *param_star_min_hue_shift;
-	gs_eparam_t *param_star_max_hue_shift;
-	gs_eparam_t *param_star_invert;
-
-	gs_eparam_t *param_heart_image;
-	gs_eparam_t *param_heart_uv_size;
-	gs_eparam_t *param_heart_mask_position;
-	gs_eparam_t *param_heart_global_position;
-	gs_eparam_t *param_heart_global_scale;
-	gs_eparam_t *param_heart_sin_rot;
-	gs_eparam_t *param_heart_cos_rot;
-	gs_eparam_t *param_heart_size;
-	gs_eparam_t *param_heart_zoom;
-	gs_eparam_t *param_heart_alpha_zero;
-	gs_eparam_t *param_heart_feather_amount;
-	gs_eparam_t *param_heart_corner_radius;
-	gs_eparam_t *param_heart_corner_style;
-	gs_eparam_t *param_heart_squircle_exponent;
-	gs_eparam_t *param_heart_min_brightness;
-	gs_eparam_t *param_heart_max_brightness;
-	gs_eparam_t *param_heart_min_contrast;
-	gs_eparam_t *param_heart_max_contrast;
-	gs_eparam_t *param_heart_min_saturation;
-	gs_eparam_t *param_heart_max_saturation;
-	gs_eparam_t *param_heart_min_hue_shift;
-	gs_eparam_t *param_heart_max_hue_shift;
-	gs_eparam_t *param_heart_invert;
-
-	gs_eparam_t *param_super_uv_size;
-	gs_eparam_t *param_super_mask_position;
-	gs_eparam_t *param_super_zoom;
-	gs_eparam_t *param_super_global_position;
-	gs_eparam_t *param_super_global_scale;
-	gs_eparam_t *param_super_sin_theta;
-	gs_eparam_t *param_super_cos_theta;
-	gs_eparam_t *param_super_invert;
-	gs_eparam_t *param_super_alpha_zero;
-	gs_eparam_t *param_super_m;
-	gs_eparam_t *param_super_n1;
-	gs_eparam_t *param_super_n2;
-	gs_eparam_t *param_super_n3;
-	gs_eparam_t *param_super_a;
-	gs_eparam_t *param_super_b;
-	gs_eparam_t *param_super_min_r;
-	gs_eparam_t *param_super_min_brightness;
-	gs_eparam_t *param_super_max_brightness;
-	gs_eparam_t *param_super_min_contrast;
-	gs_eparam_t *param_super_max_contrast;
-	gs_eparam_t *param_super_min_saturation;
-	gs_eparam_t *param_super_max_saturation;
-	gs_eparam_t *param_super_min_hue_shift;
-	gs_eparam_t *param_super_max_hue_shift;
 };
 
 extern mask_shape_data_t *mask_shape_create();
 extern void mask_shape_destroy(mask_shape_data_t *data);
-extern void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_data_t *settings, int version);
-void update_super_formula(mask_shape_data_t *data, obs_data_t *settings);
-extern void mask_shape_defaults(obs_data_t *settings, int version);
+extern void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_data_t *settings);
+extern void mask_shape_defaults(obs_data_t *settings);
 extern bool mask_shape_set_source_size(obs_data_t *settings, uint32_t width, uint32_t height);
 extern void shape_mask_top_properties(obs_properties_t *props);
 extern void shape_mask_bot_properties(obs_properties_t *props, obs_source_t *context, mask_shape_data_t *data);
 extern void render_shape_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj,
 			      mask_shape_data_t *data_to, color_adjustments_data_t *color_adj_to, float f);
-
-static void render_rectangle_mask(mask_shape_data_t *data, base_filter_data_t *base,
-				  color_adjustments_data_t *color_adj, mask_shape_data_t *data_to,
-				  color_adjustments_data_t *color_adj_to, float f);
-static void render_circle_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);
-static void render_polygon_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);
-static void render_ellipse_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);
-static void render_star_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);
-static void render_heart_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);
-static void render_superfunction_mask(mask_shape_data_t *data, base_filter_data_t *base,
-				      color_adjustments_data_t *color_adj);
-static bool recenter_button_clicked(obs_properties_t *props, obs_property_t *property, void *data);
-static bool reset_size_button_clicked(obs_properties_t *props, obs_property_t *property, void *data);
-static void set_shape_size(obs_data_t *settings, uint32_t shape_type, uint32_t super_mode, double width, double height,
-			   bool only_unset);
-static bool setting_feather_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-extern bool setting_shape_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-extern bool setting_shape_relative_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-static bool setting_corner_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-static bool setting_shape_corner_style_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-static bool setting_scale_type_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-bool setting_super_mode_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-
 extern bool set_shape_settings_visibility(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-
-static void load_shape_effect_files(mask_shape_data_t *data);
-static void load_rectangle_mask_effect(mask_shape_data_t *data);
-static void load_circle_mask_effect(mask_shape_data_t *data);
-static void load_ellipse_mask_effect(mask_shape_data_t *data);
-static void load_polygon_mask_effect(mask_shape_data_t *data);
-static void load_star_mask_effect(mask_shape_data_t *data);
-static void load_heart_mask_effect(mask_shape_data_t *data);
-static void load_super_mask_effect(mask_shape_data_t *data);
-
-static void shape_properties(obs_properties_t *props, obs_source_t *context, mask_shape_data_t *data);
-static void rectangle_corner_radius_properties(obs_properties_t *props);
-static obs_property_t *corner_style_list(obs_properties_t *props, const char *name, const char *label);
-static void feather_properties(obs_properties_t *props);
-static void scale_position_properties(obs_properties_t *props, obs_source_t *context, mask_shape_data_t *data);
-static float mask_width(obs_data_t *settings);
-static float mask_height(obs_data_t *settings);

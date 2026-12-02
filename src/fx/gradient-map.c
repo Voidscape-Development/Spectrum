@@ -6,21 +6,11 @@
 #define GM_PREFIX "gm_gradient_"
 
 static const struct fx_filter_def gradient_map_def = {
+	.name = "GradientMapFilter",
 	.effect_file = "shaders/fx/gradient-map.effect",
 	.gradient_prefix = GM_PREFIX,
 	.dither_key = "gm_dither",
 };
-
-static const char *gradient_map_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("GradientMapFilter");
-}
-
-static void *gradient_map_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&gradient_map_def, settings, source);
-}
 
 static void gradient_map_defaults(obs_data_t *settings)
 {
@@ -53,33 +43,22 @@ static obs_properties_t *gradient_map_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("GradientMap.Source.Blue"), 7);
 	obs_property_list_add_int(p, obs_module_text("GradientMap.Source.Alpha"), 8);
 
-	p = obs_properties_add_float_slider(props, "gm_black", obs_module_text("GradientMap.Black"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(props, "gm_white", obs_module_text("GradientMap.White"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	obs_properties_add_float_slider(props, "gm_gamma", obs_module_text("GradientMap.Gamma"), 0.1, 5.0, 0.01);
+	fx_slider(props, "gm_black", "GradientMap.Black", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "gm_white", "GradientMap.White", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "gm_gamma", "GradientMap.Gamma", 0.1, 5.0, 0.01, NULL);
 	obs_properties_add_bool(props, "gm_invert", obs_module_text("GradientMap.Invert"));
 
 	gradient_properties_ex(props, GM_PREFIX, fx ? &fx->gradient : NULL, GRADIENT_PROPS_MAP);
 
 	fx_add_blend_list(props, "gm_blend");
-	p = obs_properties_add_float_slider(props, "gm_amount", obs_module_text("Fx.Amount"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
+	fx_slider(props, "gm_amount", "Fx.Amount", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_bool(props, "gm_use_alpha", obs_module_text("GradientMap.UseAlpha"));
 	obs_properties_add_bool(props, "gm_dither", obs_module_text("Gradient.Dither"));
 	return props;
 }
 
 struct obs_source_info spectrum_gradient_map_filter = {
-	.id = "spectrum_gradient_map_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = gradient_map_name,
-	.create = gradient_map_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = fx_cb_render,
+	FX_FILTER_INFO("spectrum_gradient_map_filter", gradient_map_def),
 	.get_properties = gradient_map_properties,
 	.get_defaults = gradient_map_defaults,
 };

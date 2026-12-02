@@ -15,6 +15,7 @@
 // rendered, and reset when the source changes size.
 
 #include "../common/fx-filter.h"
+#include "../common/obs-utils.h"
 
 #include <graphics/vec4.h>
 #include <util/threading.h>
@@ -57,7 +58,6 @@ struct time_data {
 	uint32_t width, height;
 	bool pending; // a tick happened since the last processed frame
 	float idle;
-	int mode;
 
 	volatile bool frozen;
 	obs_hotkey_id hotkey;
@@ -98,14 +98,6 @@ static void free_all(struct time_data *d)
 static bool has_resources(struct time_data *d)
 {
 	return d->width != 0 || d->scratch || d->hold || d->out || d->fb[0] || d->fb[1] || d->ring_size;
-}
-
-static gs_texrender_t *ensure_tr(gs_texrender_t **tr, enum gs_color_format format)
-{
-	if (!*tr)
-		*tr = gs_texrender_create(format, GS_ZS_NONE);
-	gs_texrender_reset(*tr);
-	return *tr;
 }
 
 // The most frames the ring may hold at this size.
@@ -177,12 +169,6 @@ static void time_create_hook(fx_filter_t *fx, obs_data_t *settings)
 					       obs_module_text("TimeFx.FreezeHotkey"), freeze_hotkey, fx);
 }
 
-static void time_update_hook(fx_filter_t *fx, obs_data_t *settings)
-{
-	struct time_data *d = fx->user;
-	d->mode = (int)obs_data_get_int(settings, "tf_mode");
-}
-
 static void time_tick_hook(fx_filter_t *fx, float seconds)
 {
 	struct time_data *d = fx->user;
@@ -208,10 +194,10 @@ static void time_destroy_hook(fx_filter_t *fx)
 }
 
 static const struct fx_filter_def time_def = {
+	.name = "TimeFxFilter",
 	.effect_file = "shaders/fx/time-fx.effect",
 	.dither_key = "tf_dither",
 	.create = time_create_hook,
-	.update = time_update_hook,
 	.tick = time_tick_hook,
 	.destroy = time_destroy_hook,
 };
@@ -230,7 +216,7 @@ static void clear_target(void)
 // Renders the filter input into tr (8-bit sRGB, straight alpha).
 static gs_texture_t *capture_input(fx_filter_t *fx, gs_texrender_t **tr, uint32_t w, uint32_t h)
 {
-	ensure_tr(tr, GS_RGBA);
+	*tr = create_or_reset_texrender(*tr, GS_RGBA);
 	bool ok = false;
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
@@ -257,7 +243,7 @@ static void set_frame(gs_effect_t *effect, const char *name, gs_texture_t *tex)
 // Begins drawing into a float target (cleared), w x h.
 static bool begin_float(gs_texrender_t **tr, uint32_t w, uint32_t h)
 {
-	ensure_tr(tr, GS_RGBA16F);
+	*tr = create_or_reset_texrender(*tr, GS_RGBA16F);
 	if (!gs_texrender_begin(*tr, w, h))
 		return false;
 	clear_target();
@@ -451,10 +437,8 @@ static void process_frame(fx_filter_t *fx, struct time_data *d, gs_effect_t *eff
 {
 	const int mode = (int)obs_data_get_int(s, "tf_mode");
 	int needed = ring_needed(s, mode);
-	if (needed > 0) {
-		const int cap = ring_cap(w, h);
-		needed = needed < 1 ? 1 : (needed > cap ? cap : needed);
-	}
+	if (needed > ring_cap(w, h))
+		needed = ring_cap(w, h);
 	if (needed != d->ring_size) {
 		free_ring(d);
 		d->ring_size = needed;
@@ -579,17 +563,6 @@ static void time_render(void *data, gs_effect_t *unused)
  * obs_source_info
  * --------------------------------------------------------------------- */
 
-static const char *time_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("TimeFxFilter");
-}
-
-static void *time_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&time_def, settings, source);
-}
-
 static void time_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "tf_mode", MODE_ECHO);
@@ -617,49 +590,35 @@ static void time_defaults(obs_data_t *settings)
 	obs_data_set_default_bool(settings, "tf_dither", true);
 }
 
-static void vis(obs_properties_t *props, const char *key, bool visible)
-{
-	obs_property_set_visible(obs_properties_get(props, key), visible);
-}
-
 static bool mode_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(p);
 	const int m = (int)obs_data_get_int(settings, "tf_mode");
 	const int map = (int)obs_data_get_int(settings, "tf_slit_map");
-	vis(props, "tf_echo_count", m == MODE_ECHO);
-	vis(props, "tf_echo_spacing", m == MODE_ECHO);
-	vis(props, "tf_echo_decay", m == MODE_ECHO);
-	vis(props, "tf_fb_decay", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_blend", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_offset_x", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_offset_y", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_scale", m == MODE_FEEDBACK);
-	vis(props, "tf_fb_rotation", m == MODE_FEEDBACK);
-	vis(props, "tf_ghost_delay", m == MODE_GHOST);
-	vis(props, "tf_ghost_opacity", m == MODE_GHOST);
-	vis(props, "tf_ghost_color", m == MODE_GHOST);
-	vis(props, "tf_ghost_blend", m == MODE_GHOST);
-	vis(props, "tf_slit_frames", m == MODE_SLIT);
-	vis(props, "tf_slit_map", m == MODE_SLIT);
-	vis(props, "tf_slit_invert", m == MODE_SLIT);
-	vis(props, "tf_slit_angle", m == MODE_SLIT && map == 3);
-	vis(props, "tf_slit_center_x", m == MODE_SLIT && map == 4);
-	vis(props, "tf_slit_center_y", m == MODE_SLIT && map == 4);
-	vis(props, "tf_slit_radius", m == MODE_SLIT && map == 4);
-	vis(props, "tf_strobe", m == MODE_FREEZE);
-	vis(props, "tf_freeze", m == MODE_FREEZE);
-	vis(props, "tf_memory", m == MODE_ECHO || m == MODE_GHOST || m == MODE_SLIT);
+	fx_set_visible(props, "tf_echo_count", m == MODE_ECHO);
+	fx_set_visible(props, "tf_echo_spacing", m == MODE_ECHO);
+	fx_set_visible(props, "tf_echo_decay", m == MODE_ECHO);
+	fx_set_visible(props, "tf_fb_decay", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_blend", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_offset_x", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_offset_y", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_scale", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_fb_rotation", m == MODE_FEEDBACK);
+	fx_set_visible(props, "tf_ghost_delay", m == MODE_GHOST);
+	fx_set_visible(props, "tf_ghost_opacity", m == MODE_GHOST);
+	fx_set_visible(props, "tf_ghost_color", m == MODE_GHOST);
+	fx_set_visible(props, "tf_ghost_blend", m == MODE_GHOST);
+	fx_set_visible(props, "tf_slit_frames", m == MODE_SLIT);
+	fx_set_visible(props, "tf_slit_map", m == MODE_SLIT);
+	fx_set_visible(props, "tf_slit_invert", m == MODE_SLIT);
+	fx_set_visible(props, "tf_slit_angle", m == MODE_SLIT && map == 3);
+	fx_set_visible(props, "tf_slit_center_x", m == MODE_SLIT && map == 4);
+	fx_set_visible(props, "tf_slit_center_y", m == MODE_SLIT && map == 4);
+	fx_set_visible(props, "tf_slit_radius", m == MODE_SLIT && map == 4);
+	fx_set_visible(props, "tf_strobe", m == MODE_FREEZE);
+	fx_set_visible(props, "tf_freeze", m == MODE_FREEZE);
+	fx_set_visible(props, "tf_memory", m == MODE_ECHO || m == MODE_GHOST || m == MODE_SLIT);
 	return true;
-}
-
-static obs_property_t *slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
-			      double step, const char *suffix)
-{
-	obs_property_t *p = obs_properties_add_float_slider(props, key, obs_module_text(text), min, max, step);
-	if (suffix)
-		obs_property_float_set_suffix(p, suffix);
-	return p;
 }
 
 static bool freeze_clicked(obs_properties_t *props, obs_property_t *property, void *data)
@@ -688,23 +647,23 @@ static obs_properties_t *time_properties(void *data)
 	p = obs_properties_add_int_slider(props, "tf_echo_count", obs_module_text("TimeFx.EchoCount"), 1, MAX_ECHO, 1);
 	p = obs_properties_add_int_slider(props, "tf_echo_spacing", obs_module_text("TimeFx.EchoSpacing"), 1, 30, 1);
 	obs_property_int_set_suffix(p, obs_module_text("TimeFx.FramesSuffix"));
-	slider(props, "tf_echo_decay", "Distort.Decay", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "tf_echo_decay", "Distort.Decay", 0.0, 100.0, 0.1, "%");
 
-	slider(props, "tf_fb_decay", "TimeFx.Persistence", 0.0, 99.5, 0.1, "%");
+	fx_slider(props, "tf_fb_decay", "TimeFx.Persistence", 0.0, 99.5, 0.1, "%");
 	p = obs_properties_add_list(props, "tf_fb_blend", obs_module_text("Fx.BlendMode"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(p, obs_module_text("Fx.Blend.Normal"), 1);
 	obs_property_list_add_int(p, obs_module_text("TimeFx.Blend.Lighten"), 2);
 	obs_property_list_add_int(p, obs_module_text("Fx.Blend.Add"), 3);
 	obs_property_list_add_int(p, obs_module_text("Fx.Blend.Screen"), 4);
-	slider(props, "tf_fb_offset_x", "TimeFx.OffsetX", -100.0, 100.0, 0.1, "px");
-	slider(props, "tf_fb_offset_y", "TimeFx.OffsetY", -100.0, 100.0, 0.1, "px");
-	slider(props, "tf_fb_scale", "TimeFx.Scale", 50.0, 150.0, 0.1, "%");
-	slider(props, "tf_fb_rotation", "TimeFx.Rotation", -45.0, 45.0, 0.1, "°");
+	fx_slider(props, "tf_fb_offset_x", "TimeFx.OffsetX", -100.0, 100.0, 0.1, "px");
+	fx_slider(props, "tf_fb_offset_y", "TimeFx.OffsetY", -100.0, 100.0, 0.1, "px");
+	fx_slider(props, "tf_fb_scale", "TimeFx.Scale", 50.0, 150.0, 0.1, "%");
+	fx_slider(props, "tf_fb_rotation", "TimeFx.Rotation", -45.0, 45.0, 0.1, "°");
 
 	p = obs_properties_add_int_slider(props, "tf_ghost_delay", obs_module_text("TimeFx.Delay"), 1, MAX_RING - 1, 1);
 	obs_property_int_set_suffix(p, obs_module_text("TimeFx.FramesSuffix"));
-	slider(props, "tf_ghost_opacity", "TimeFx.Opacity", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "tf_ghost_opacity", "TimeFx.Opacity", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_color(props, "tf_ghost_color", obs_module_text("Light.Tint"));
 	p = obs_properties_add_list(props, "tf_ghost_blend", obs_module_text("Fx.BlendMode"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
@@ -726,10 +685,10 @@ static obs_properties_t *time_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("TimeFx.SlitMap.Radial"), 4);
 	obs_property_set_modified_callback(p, mode_modified);
 	obs_properties_add_bool(props, "tf_slit_invert", obs_module_text("TimeFx.SlitInvert"));
-	slider(props, "tf_slit_angle", "LongShadow.Angle", -180.0, 180.0, 0.1, "°");
-	slider(props, "tf_slit_center_x", "Gradient.CenterX", -50.0, 150.0, 0.1, "%");
-	slider(props, "tf_slit_center_y", "Gradient.CenterY", -50.0, 150.0, 0.1, "%");
-	slider(props, "tf_slit_radius", "Distort.Radius", 1.0, 400.0, 0.1, "%");
+	fx_slider(props, "tf_slit_angle", "LongShadow.Angle", -180.0, 180.0, 0.1, "°");
+	fx_slider(props, "tf_slit_center_x", "Gradient.CenterX", -50.0, 150.0, 0.1, "%");
+	fx_slider(props, "tf_slit_center_y", "Gradient.CenterY", -50.0, 150.0, 0.1, "%");
+	fx_slider(props, "tf_slit_radius", "Distort.Radius", 1.0, 400.0, 0.1, "%");
 
 	p = obs_properties_add_int_slider(props, "tf_strobe", obs_module_text("TimeFx.Strobe"), 1, 120, 1);
 	obs_property_int_set_suffix(p, obs_module_text("TimeFx.FramesSuffix"));
@@ -745,14 +704,9 @@ static obs_properties_t *time_properties(void *data)
 }
 
 struct obs_source_info spectrum_time_fx_filter = {
-	.id = "spectrum_time_fx_filter",
+	FX_SOURCE_INFO("spectrum_time_fx_filter", time_def),
 	.type = OBS_SOURCE_TYPE_FILTER,
 	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = time_name,
-	.create = time_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
 	.video_render = time_render,
 	.get_properties = time_properties,
 	.get_defaults = time_defaults,

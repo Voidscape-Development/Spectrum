@@ -3,7 +3,7 @@
 // soft edge and an edge glow.
 
 #include "transition-common.h"
-#include "../stroke/obs-utils.h"
+#include "../common/obs-utils.h"
 
 #include <util/dstr.h>
 
@@ -32,25 +32,15 @@ static void luma_create_hook(fx_filter_t *fx, obs_data_t *settings)
 	fx->user = d;
 }
 
-static void free_image(struct luma_data *d)
-{
-	obs_enter_graphics();
-	if (d->image)
-		gs_texture_destroy(d->image);
-	obs_leave_graphics();
-	d->image = NULL;
-}
-
 static void luma_update_hook(fx_filter_t *fx, obs_data_t *settings)
 {
 	struct luma_data *d = fx->user;
 	d->type = (int)obs_data_get_int(settings, "lw_type");
 	source_ref_set_name(&d->map_ref, obs_data_get_string(settings, "lw_source"));
 
+	// An empty dstr has a NULL array.
 	const char *path = obs_data_get_string(settings, "lw_image");
-	if (!path)
-		path = "";
-	if (d->image_path.array && strcmp(d->image_path.array, path) == 0)
+	if (strcmp(d->image_path.array ? d->image_path.array : "", path) == 0)
 		return;
 	dstr_copy(&d->image_path, path);
 
@@ -82,41 +72,13 @@ static void luma_destroy_hook(fx_filter_t *fx)
 {
 	struct luma_data *d = fx->user;
 	obs_enter_graphics();
-	if (d->map_texrender)
-		gs_texrender_destroy(d->map_texrender);
+	gs_texrender_destroy(d->map_texrender);
+	if (d->image)
+		gs_texture_destroy(d->image);
 	obs_leave_graphics();
-	free_image(d);
 	source_ref_free(&d->map_ref);
 	dstr_free(&d->image_path);
 	bfree(d);
-}
-
-// Renders the map source in float (linear light), so a smooth map doesn't
-// wipe in 1/255 steps.
-static gs_texture_t *render_map(obs_source_t *source, gs_texrender_t **texrender)
-{
-	const uint32_t width = obs_source_get_width(source);
-	const uint32_t height = obs_source_get_height(source);
-	if (!width || !height)
-		return NULL;
-	if (!*texrender)
-		*texrender = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
-	gs_texrender_reset(*texrender);
-	gs_blend_state_push();
-	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
-	const bool previous = gs_framebuffer_srgb_enabled();
-	gs_enable_framebuffer_srgb(false);
-	if (gs_texrender_begin_with_color_space(*texrender, width, height, GS_CS_SRGB_16F)) {
-		struct vec4 clear_color;
-		vec4_zero(&clear_color);
-		gs_clear(GS_CLEAR_COLOR, &clear_color, 0.0f, 0);
-		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
-		obs_source_video_render(source);
-		gs_texrender_end(*texrender);
-	}
-	gs_enable_framebuffer_srgb(previous);
-	gs_blend_state_pop();
-	return gs_texrender_get_texture(*texrender);
 }
 
 static void luma_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, obs_data_t *to, float t,
@@ -135,7 +97,8 @@ static void luma_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *se
 	} else if (d->type == MAP_SOURCE) {
 		obs_source_t *source = source_ref_get(&d->map_ref);
 		if (source && !is_self_reference(fx->context, source)) {
-			map = render_map(source, &d->map_texrender);
+			uint32_t w, h;
+			map = fx_render_source(source, &d->map_texrender, &w, &h);
 			linear = true;
 		}
 		obs_source_release(source);
@@ -148,6 +111,7 @@ static void luma_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *se
 static const struct tr_def luma_wipe_def = {
 	.fx =
 		{
+			.name = "LumaWipeTransition",
 			.effect_file = "shaders/transitions/luma-wipe.effect",
 			.gradient_prefix = TR_EDGE_PREFIX,
 			.set_params = luma_set_params,
@@ -157,17 +121,6 @@ static const struct tr_def luma_wipe_def = {
 			.destroy = luma_destroy_hook,
 		},
 };
-
-static const char *luma_wipe_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("LumaWipeTransition");
-}
-
-static void *luma_wipe_create(obs_data_t *settings, obs_source_t *source)
-{
-	return tr_create(&luma_wipe_def, settings, source);
-}
 
 static void luma_wipe_defaults(obs_data_t *settings)
 {
@@ -212,15 +165,15 @@ static obs_properties_t *luma_wipe_properties(void *data)
 
 	p = obs_properties_add_list(props, "lw_source", obs_module_text("LumaWipe.Source"), OBS_COMBO_TYPE_EDITABLE,
 				    OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(stroke_add_source_to_list, p);
-	obs_enum_scenes(stroke_add_source_to_list, p);
+	obs_enum_sources(add_source_to_list, p);
+	obs_enum_scenes(add_source_to_list, p);
 	obs_property_list_insert_string(p, 0, "None", "");
 
 	tr_add_easing_property(props);
-	tr_slider(props, "lw_scale", "Noise.Scale", 4.0, 4000.0, 1.0, "px");
-	tr_slider(props, "lw_seed", "Noise.Seed", 0.0, 1000.0, 1.0, NULL);
-	tr_slider(props, "lw_softness", "Transition.Softness", 0.0, 100.0, 0.1, "%");
-	tr_slider(props, "lw_contrast", "LumaWipe.Contrast", 10.0, 400.0, 0.1, "%");
+	fx_slider(props, "lw_scale", "Noise.Scale", 4.0, 4000.0, 1.0, "px");
+	fx_slider(props, "lw_seed", "Noise.Seed", 0.0, 1000.0, 1.0, NULL);
+	fx_slider(props, "lw_softness", "Transition.Softness", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "lw_contrast", "LumaWipe.Contrast", 10.0, 400.0, 0.1, "%");
 	obs_properties_add_bool(props, "lw_invert", obs_module_text("LumaWipe.Invert"));
 
 	tr_add_edge_properties(props, fx, "%", 50.0);
@@ -228,16 +181,7 @@ static obs_properties_t *luma_wipe_properties(void *data)
 }
 
 struct obs_source_info spectrum_luma_wipe_transition = {
-	.id = "spectrum_luma_wipe_transition",
-	.type = OBS_SOURCE_TYPE_TRANSITION,
-	.get_name = luma_wipe_name,
-	.create = luma_wipe_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = tr_video_render,
-	.audio_render = tr_audio_render,
+	TR_INFO("spectrum_luma_wipe_transition", luma_wipe_def),
 	.get_properties = luma_wipe_properties,
 	.get_defaults = luma_wipe_defaults,
-	.video_get_color_space = tr_video_get_color_space,
 };

@@ -23,6 +23,8 @@ public:
 	void setInterpolation(enum gradient_interp interp);
 	int selected() const { return _selected; }
 	void setSelected(int index);
+	// Removes a stop (keeping at least two) and selects its neighbour.
+	void removeStop(int index);
 	// The baked color at position t, as an OBS color.
 	uint32_t colorAt(float t) const;
 
@@ -51,6 +53,8 @@ private:
 	int midpointAt(const QPointF &p) const;
 	// Index of the stop that follows `index` in position order, or -1.
 	int nextStop(int index) const;
+	// Signals a change of the selected stop or its segment.
+	void edited();
 
 	std::vector<gradient_stop> &_stops;
 	enum gradient_interp _interp = GRADIENT_INTERP_OKLAB;
@@ -73,6 +77,8 @@ private:
 	void updateStopControls();
 	void loadPresetList();
 	void editColor(int index);
+	// Refreshes the controls and preview, and applies the stops.
+	void stopsReplaced();
 
 	gradient_t *_gradient;
 	std::vector<gradient_stop> _stops;

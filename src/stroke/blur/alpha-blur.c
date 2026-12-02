@@ -1,55 +1,53 @@
 #include "alpha-blur.h"
+#include "../../common/obs-utils.h"
 
-void alpha_blur_init(alpha_blur_data_t *data)
+void alpha_blur_load(alpha_blur_data_t *data)
 {
-	data->effect_alpha_blur = NULL;
-	data->alpha_blur_pass_1 = stroke_create_or_reset_texrender(data->alpha_blur_pass_1);
-	data->alpha_blur_output = stroke_create_or_reset_texrender(data->alpha_blur_output);
-	data->param_blur_radius = NULL;
-	data->param_blur_texel_step = NULL;
-
-	data->effect_dual_kawase_downsample = NULL;
-	data->effect_dual_kawase_upsample = NULL;
-	data->effect_dual_kawase_mix = NULL;
-	data->render = stroke_create_or_reset_texrender(data->render);
-	data->render2 = stroke_create_or_reset_texrender(data->render2);
-
-	data->param_downsample_texel_step = NULL;
-	data->param_upsample_texel_step = NULL;
-
-	data->param_mix_ratio = NULL;
-	data->param_mix_image = NULL;
-	data->param_mix_image2 = NULL;
+	const struct effect_param_binding blur[] = {
+		EFFECT_PARAM("image", data->param_blur_image),
+		EFFECT_PARAM("radius", data->param_blur_radius),
+		EFFECT_PARAM("texel_step", data->param_blur_texel_step),
+	};
+	LOAD_EFFECT(&data->effect_alpha_blur, "/shaders/stroke/alpha_blur_1d.effect", blur);
+	const struct effect_param_binding down[] = {
+		EFFECT_PARAM("image", data->param_downsample_image),
+		EFFECT_PARAM("texel_step", data->param_downsample_texel_step),
+	};
+	LOAD_EFFECT(&data->effect_dual_kawase_downsample, "/shaders/stroke/dual_kawase_down_sample.effect", down);
+	const struct effect_param_binding up[] = {
+		EFFECT_PARAM("image", data->param_upsample_image),
+		EFFECT_PARAM("texel_step", data->param_upsample_texel_step),
+	};
+	LOAD_EFFECT(&data->effect_dual_kawase_upsample, "/shaders/stroke/dual_kawase_up_sample.effect", up);
+	const struct effect_param_binding mix[] = {
+		EFFECT_PARAM("image", data->param_mix_image),
+		EFFECT_PARAM("image2", data->param_mix_image2),
+		EFFECT_PARAM("ratio", data->param_mix_ratio),
+	};
+	LOAD_EFFECT(&data->effect_dual_kawase_mix, "/shaders/stroke/mix.effect", mix);
 }
 
 void alpha_blur_destroy(alpha_blur_data_t *data)
 {
-	if (data->alpha_blur_pass_1) {
-		gs_texrender_destroy(data->alpha_blur_pass_1);
-	}
-	if (data->alpha_blur_output) {
-		gs_texrender_destroy(data->alpha_blur_output);
-	}
-	if (data->effect_alpha_blur) {
-		gs_effect_destroy(data->effect_alpha_blur);
-	}
+	gs_texrender_destroy(data->alpha_blur_pass_1);
+	gs_texrender_destroy(data->alpha_blur_output);
+	gs_texrender_destroy(data->render);
+	gs_texrender_destroy(data->render2);
+	gs_texrender_destroy(data->spare);
+	gs_effect_destroy(data->effect_alpha_blur);
+	gs_effect_destroy(data->effect_dual_kawase_downsample);
+	gs_effect_destroy(data->effect_dual_kawase_upsample);
+	gs_effect_destroy(data->effect_dual_kawase_mix);
+}
 
-	if (data->render) {
-		gs_texrender_destroy(data->render);
-	}
-
-	if (data->render2) {
-		gs_texrender_destroy(data->render2);
-	}
-
-	if (data->effect_dual_kawase_downsample) {
-		gs_effect_destroy(data->effect_dual_kawase_downsample);
-	}
-	if (data->effect_dual_kawase_upsample) {
-		gs_effect_destroy(data->effect_dual_kawase_upsample);
-	}
-	if (data->effect_dual_kawase_mix) {
-		gs_effect_destroy(data->effect_dual_kawase_mix);
+static void draw(gs_texrender_t *target, gs_effect_t *effect, const char *technique, gs_texture_t *texture, uint32_t w,
+		 uint32_t h)
+{
+	if (gs_texrender_begin(target, w, h)) {
+		gs_ortho(0.0f, (float)w, 0.0f, (float)h, -100.0f, 100.0f);
+		while (gs_effect_loop(effect, technique))
+			gs_draw_sprite(texture, 0, w, h);
+		gs_texrender_end(target);
 	}
 }
 
@@ -57,86 +55,156 @@ void alpha_blur_destroy(alpha_blur_data_t *data)
  *  Performs an area blur using the conical kernel.  Blur is
  *  equal in both x and y directions.
  */
-void alpha_blur(float radius, bool ignore_border, alpha_blur_data_t *data, gs_texrender_t *input,
-		gs_texrender_t *output)
+void alpha_blur(float radius, bool ignore_border, alpha_blur_data_t *data, gs_texrender_t *input)
 {
 	gs_effect_t *effect = data->effect_alpha_blur;
 	gs_texture_t *texture = gs_texrender_get_texture(input);
-
 	if (!effect || !texture) {
 		return;
 	}
 
 	const char *technique = ignore_border ? "IgnoreBorder" : "IncludeBorder";
+	const uint32_t width = gs_texture_get_width(texture);
+	const uint32_t height = gs_texture_get_height(texture);
+	struct vec2 texel_step;
+	set_blending_parameters();
 
-	uint32_t width = gs_texture_get_width(texture);
-	uint32_t height = gs_texture_get_height(texture);
-	// 1. First pass- apply 1D blur kernel to horizontal dir.
-	data->alpha_blur_pass_1 = create_or_reset_texrender_format(data->alpha_blur_pass_1, GS_R16F);
-
-	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
-
+	// 1. Horizontal pass.
+	data->alpha_blur_pass_1 = create_or_reset_texrender(data->alpha_blur_pass_1, GS_R16F);
+	gs_effect_set_texture(data->param_blur_image, texture);
 	if (data->param_blur_radius) {
 		gs_effect_set_float(data->param_blur_radius, radius);
 	}
-
-	struct vec2 texel_step;
-	texel_step.x = 1.0f / width;
-	texel_step.y = 0.0f;
+	vec2_set(&texel_step, 1.0f / width, 0.0f);
 	if (data->param_blur_texel_step) {
 		gs_effect_set_vec2(data->param_blur_texel_step, &texel_step);
 	}
+	draw(data->alpha_blur_pass_1, effect, technique, texture, width, height);
 
-	stroke_set_blending_parameters();
-
-	if (gs_texrender_begin(data->alpha_blur_pass_1, width, height)) {
-		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, technique))
-			gs_draw_sprite(texture, 0, width, height);
-		gs_texrender_end(data->alpha_blur_pass_1);
-	}
-
-	// 2. Save texture from first pass in variable "texture"
+	// 2. Vertical pass, over the first.
 	texture = gs_texrender_get_texture(data->alpha_blur_pass_1);
-
-	// 3. Second Pass- Apply 1D blur kernel vertically.
-	image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
-
-	texel_step.x = 0.0f;
-	texel_step.y = 1.0f / height;
+	data->alpha_blur_output = create_or_reset_texrender(data->alpha_blur_output, GS_R16F);
+	gs_effect_set_texture(data->param_blur_image, texture);
+	vec2_set(&texel_step, 0.0f, 1.0f / height);
 	if (data->param_blur_texel_step) {
 		gs_effect_set_vec2(data->param_blur_texel_step, &texel_step);
 	}
-
-	output = create_or_reset_texrender_format(output, GS_R16F);
-	data->alpha_blur_output = output;
-
-	if (gs_texrender_begin(output, width, height)) {
-		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, technique))
-			gs_draw_sprite(texture, 0, width, height);
-		gs_texrender_end(output);
-	}
+	draw(data->alpha_blur_output, effect, technique, texture, width, height);
 	gs_blend_state_pop();
 }
 
-void load_1d_alpha_blur_effect(alpha_blur_data_t *filter)
+// Size of a downsampled level. Rounds up and never reaches 0: a zero-sized
+// level fails to render, which left large blurs on small sources (e.g. text)
+// with an empty mask.
+static uint32_t level_size(uint32_t size, int divisor)
 {
-	const char *effect_file_path = "/shaders/stroke/alpha_blur_1d.effect";
-	filter->effect_alpha_blur = stroke_load_shader_effect(filter->effect_alpha_blur, effect_file_path);
-	if (filter->effect_alpha_blur) {
-		size_t effect_count = gs_effect_get_num_params(filter->effect_alpha_blur);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->effect_alpha_blur, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "texel_step") == 0) {
-				filter->param_blur_texel_step = param;
-			} else if (strcmp(info.name, "radius") == 0) {
-				filter->param_blur_radius = param;
-			}
-		}
+	uint32_t s = (size + (uint32_t)divisor - 1) / (uint32_t)divisor;
+	return s > 0 ? s : 1;
+}
+
+// Swaps the ping-pong targets and returns the one to draw into.
+static gs_texrender_t *next_target(alpha_blur_data_t *data)
+{
+	gs_texrender_t *tmp = data->render;
+	data->render = data->render2;
+	data->render2 = tmp;
+	data->render = create_or_reset_texrender(data->render, GS_R16F);
+	return data->render;
+}
+
+// Draws input at 1/divisor of width x height. The texel step is one texel of
+// the smaller of the two.
+static gs_texture_t *sample(alpha_blur_data_t *data, bool up, gs_texture_t *input, int divisor, uint32_t width,
+			    uint32_t height, const char *technique)
+{
+	gs_texrender_t *target = next_target(data);
+	const uint32_t w = level_size(width, divisor);
+	const uint32_t h = level_size(height, divisor);
+	struct vec2 texel_step;
+	if (up) {
+		vec2_set(&texel_step, 1.0f / (float)gs_texture_get_width(input),
+			 1.0f / (float)gs_texture_get_height(input));
+		gs_effect_set_texture(data->param_upsample_image, input);
+		gs_effect_set_vec2(data->param_upsample_texel_step, &texel_step);
+	} else {
+		vec2_set(&texel_step, 1.0f / (float)w, 1.0f / (float)h);
+		gs_effect_set_texture(data->param_downsample_image, input);
+		gs_effect_set_vec2(data->param_downsample_texel_step, &texel_step);
 	}
+	draw(target, up ? data->effect_dual_kawase_upsample : data->effect_dual_kawase_downsample, technique, input, w,
+	     h);
+	return gs_texrender_get_texture(target);
+}
+
+static gs_texture_t *mix_textures(alpha_blur_data_t *data, gs_texture_t *base, gs_texture_t *residual, float ratio)
+{
+	gs_texrender_t *target = next_target(data);
+	if (data->param_mix_image) {
+		gs_effect_set_texture(data->param_mix_image, base);
+	}
+	if (data->param_mix_image2) {
+		gs_effect_set_texture(data->param_mix_image2, residual);
+	}
+	if (data->param_mix_ratio) {
+		gs_effect_set_float(data->param_mix_ratio, ratio);
+	}
+	draw(target, data->effect_dual_kawase_mix, "Draw", base, gs_texture_get_width(base),
+	     gs_texture_get_height(base));
+	return gs_texrender_get_texture(target);
+}
+
+void dual_kawase_blur(int radius, bool ignore_border, alpha_blur_data_t *data, gs_texrender_t *input)
+{
+	gs_texture_t *texture = gs_texrender_get_texture(input);
+	if (!texture) {
+		return;
+	}
+	if (radius <= 1) {
+		data->alpha_blur_output = create_or_reset_texrender(data->alpha_blur_output, GS_R16F);
+		texrender_set_texture(texture, data->alpha_blur_output);
+		return;
+	}
+	if (!data->effect_dual_kawase_downsample || !data->effect_dual_kawase_upsample) {
+		return;
+	}
+	// Unless the source border is ignored, treat everything outside the
+	// source as transparent, as the triangular blur does.
+	const char *technique = ignore_border ? "Draw" : "DrawBorder";
+	const uint32_t width = gs_texture_get_width(texture);
+	const uint32_t height = gs_texture_get_height(texture);
+	set_blending_parameters();
+
+	int last_pass = 1;
+	// Down Sampling Loop
+	for (int i = 2; i <= radius; i *= 2) {
+		texture = sample(data, false, texture, i, width, height, technique);
+		last_pass = i;
+	}
+	int residual = radius - last_pass;
+	if (residual > 0) {
+		int next_pass = last_pass * 2;
+		float ratio = (float)residual / (float)(next_pass - last_pass);
+
+		// Downsample one more step, then back up, keeping the end of the
+		// downsample loop (in render2) aside for the mix.
+		texture = sample(data, false, texture, next_pass, width, height, technique);
+		gs_texrender_t *base = data->render2;
+		data->render2 = data->spare;
+		texture = sample(data, true, texture, last_pass, width, height, technique);
+		// Mix the end of the downsample loop with the additional step,
+		// by the residual ratio.
+		texture = mix_textures(data, gs_texrender_get_texture(base), texture, ratio);
+		data->spare = base;
+	}
+	// Upsample Loop
+	for (int i = last_pass / 2; i >= 1; i /= 2) {
+		texture = sample(data, true, texture, i, width, height, technique);
+	}
+	gs_blend_state_pop();
+
+	// The last pass is full size: take its target as the output instead of
+	// copying it.
+	gs_texrender_t *tmp = data->alpha_blur_output;
+	data->alpha_blur_output = data->render;
+	data->render = tmp;
 }

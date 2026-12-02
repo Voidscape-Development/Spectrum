@@ -20,12 +20,10 @@ struct mask_chroma_key_data {
 	gs_effect_t *effect_super_key_mask;
 	gs_effect_t *effect_advanced_key_mask;
 
-	gs_eparam_t *param_super_key_image;
 	gs_eparam_t *param_super_key_k;
 	gs_eparam_t *param_super_key_k2;
 	gs_eparam_t *param_super_key_veil;
 
-	gs_eparam_t *param_advanced_key_image;
 	gs_eparam_t *param_advanced_key_opacity;
 	gs_eparam_t *param_advanced_key_contrast;
 	gs_eparam_t *param_advanced_key_brightness;
@@ -37,7 +35,6 @@ struct mask_chroma_key_data {
 	gs_eparam_t *param_advanced_key_spill;
 
 	uint32_t keyType;
-	uint32_t advancedColorType;
 	bool showMatte;
 
 	float k;
@@ -60,11 +57,4 @@ void mask_chroma_key_destroy(mask_chroma_key_data_t *data);
 void mask_chroma_key_update(mask_chroma_key_data_t *data, obs_data_t *settings);
 void mask_chroma_key_defaults(obs_data_t *settings);
 void mask_chroma_key_properties(obs_properties_t *props);
-static void load_chroma_key_effect_files(mask_chroma_key_data_t *data);
-static void load_super_key_mask_effect(mask_chroma_key_data_t *data);
-static void load_advanced_key_mask_effect(mask_chroma_key_data_t *data);
 void render_chroma_key_mask(mask_chroma_key_data_t *data, base_filter_data_t *base);
-void render_advanced_key_mask(mask_chroma_key_data_t *data, base_filter_data_t *base);
-void render_super_key_mask(mask_chroma_key_data_t *data, base_filter_data_t *base);
-extern bool key_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
-extern bool color_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);

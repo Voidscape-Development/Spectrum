@@ -1,37 +1,27 @@
 #include "mask-source.h"
 #include "obs-utils.h"
 
+static bool setting_mask_source_scale_by_modified(void *data, obs_properties_t *props, obs_property_t *p,
+						  obs_data_t *settings);
+static bool setting_mask_source_source_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static bool setting_mask_source_compression_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static bool setting_mask_source_scaling_modified(void *data, obs_properties_t *props, obs_property_t *p,
+						 obs_data_t *settings);
+static bool setting_mask_source_boundary_modified(void *data, obs_properties_t *props, obs_property_t *p,
+						  obs_data_t *settings);
+static void load_source_mask_effect(mask_source_data_t *data);
+static float get_position_width_factor(uint32_t pa);
+static float get_position_height_factor(uint32_t pa);
+
 mask_source_data_t *mask_source_create(obs_data_t *settings)
 {
 	mask_source_data_t *data = bzalloc(sizeof(mask_source_data_t));
 
-	data->mask_image_path = bzalloc(255 * sizeof(char));
-	strcpy(data->mask_image_path, "");
-	data->source_mask_texrender = mask_create_or_reset_texrender(data->source_mask_texrender);
-	data->effect_source_mask = NULL;
-	data->mask_source_source = NULL;
-	data->param_source_mask_image = NULL;
-	data->param_source_mask_source_image = NULL;
-	data->param_source_mask_invert = NULL;
-	data->param_source_channel_multipliers = NULL;
-	data->param_source_multiplier = NULL;
-	data->param_source_threshold_value = NULL;
-	data->param_source_range_min = NULL;
-	data->param_source_range_max = NULL;
-	data->param_source_min_brightness = NULL;
-	data->param_source_max_brightness = NULL;
-	data->param_source_min_contrast = NULL;
-	data->param_source_max_contrast = NULL;
-	data->param_source_min_saturation = NULL;
-	data->param_source_max_saturation = NULL;
-	data->param_source_min_hue_shift = NULL;
-	data->param_source_max_hue_shift = NULL;
-	data->loading_effect = false;
-
-	dstr_init_copy(&data->mask_source_name, "");
+	source_ref_init(&data->mask_source);
+	data->mask_image_path = bstrdup("");
 
 	mask_source_update(data, settings);
-	load_source_effect_files(data);
+	load_source_mask_effect(data);
 
 	return data;
 }
@@ -39,23 +29,12 @@ mask_source_data_t *mask_source_create(obs_data_t *settings)
 void mask_source_destroy(mask_source_data_t *data)
 {
 	obs_enter_graphics();
-	if (data->effect_source_mask) {
-		gs_effect_destroy(data->effect_source_mask);
-	}
-	if (data->source_mask_texrender) {
-		gs_texrender_destroy(data->source_mask_texrender);
-	}
-
-	if (data->mask_source_source) {
-		obs_weak_source_release(data->mask_source_source);
-	}
-
-	if (data->mask_texture) {
-		gs_texture_destroy(data->mask_texture);
-	}
-
+	gs_effect_destroy(data->effect_source_mask);
+	gs_texrender_destroy(data->source_mask_texrender);
+	gs_texture_destroy(data->mask_texture);
 	obs_leave_graphics();
-	dstr_free(&data->mask_source_name);
+
+	source_ref_free(&data->mask_source);
 	bfree(data->mask_image_path);
 	bfree(data);
 }
@@ -63,35 +42,19 @@ void mask_source_destroy(mask_source_data_t *data)
 void mask_source_update(mask_source_data_t *data, obs_data_t *settings)
 {
 	const char *mask_source_name = obs_data_get_string(settings, "mask_source");
-	dstr_copy(&data->mask_source_name, mask_source_name);
-	obs_source_t *mask_source =
-		(mask_source_name && strlen(mask_source_name)) ? obs_get_source_by_name(mask_source_name) : NULL;
-
-	if (mask_source) {
-		obs_weak_source_release(data->mask_source_source);
-		data->mask_source_source = obs_source_get_weak_source(mask_source);
-		obs_source_release(mask_source);
-	} else {
-		data->mask_source_source = NULL;
+	if (strcmp(mask_source_name, obs_module_text("MaskFilter.Common.None")) == 0) {
+		mask_source_name = "";
 	}
+	source_ref_set_name(&data->mask_source, mask_source_name);
 
 	const char *mask_image_file = obs_data_get_string(settings, "mask_source_image");
-
 	if (strcmp(mask_image_file, data->mask_image_path) != 0) {
-		if (data->mask_texture) {
-			obs_enter_graphics();
-			gs_texture_destroy(data->mask_texture);
-			data->mask_texture = NULL;
-			obs_leave_graphics();
-		}
-		if (mask_image_file && strlen(mask_image_file)) {
-			obs_enter_graphics();
-			data->mask_texture = gs_texture_create_from_file(mask_image_file);
-			// data->mask_texture_size.x = (float)gs_texture_get_width(data->mask_texture);
-			// data->mask_texture_size.y = (float)gs_texture_get_height(data->mask_texture);
-			obs_leave_graphics();
-		}
-		strcpy(data->mask_image_path, mask_image_file);
+		obs_enter_graphics();
+		gs_texture_destroy(data->mask_texture);
+		data->mask_texture = *mask_image_file ? gs_texture_create_from_file(mask_image_file) : NULL;
+		obs_leave_graphics();
+		bfree(data->mask_image_path);
+		data->mask_image_path = bstrdup(mask_image_file);
 	}
 
 	data->source_mask_filter_type = (uint32_t)obs_data_get_int(settings, "mask_source_mask_properties_list");
@@ -147,7 +110,6 @@ void mask_source_update(mask_source_data_t *data, obs_data_t *settings)
 	data->mask_offset.y = (float)obs_data_get_double(settings, "mask_source_mask_offset_y");
 	data->boundary_horizontal = (uint32_t)obs_data_get_int(settings, "mask_source_boundary_horiz");
 	data->boundary_vertical = (uint32_t)obs_data_get_int(settings, "mask_source_boundary_vert");
-	//data->positional_alignment = (uint32_t)obs_data_get_int(settings, "mask_source_positional_alignment");
 	uint32_t pa = (uint32_t)obs_data_get_int(settings, "mask_source_positional_alignment");
 	data->positional_alignment.x = get_position_width_factor(pa);
 	data->positional_alignment.y = get_position_height_factor(pa);
@@ -169,8 +131,8 @@ void source_mask_top_properties(obs_properties_t *props, mask_source_data_t *dat
 							      obs_module_text("MaskFilter.SourceMask.Source"),
 							      OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(mask_source, obs_module_text("MaskFilter.Common.None"), "");
-	obs_enum_sources(mask_add_source_to_list, mask_source);
-	obs_enum_scenes(mask_add_source_to_list, mask_source);
+	obs_enum_sources(add_source_to_list, mask_source);
+	obs_enum_scenes(add_source_to_list, mask_source);
 
 	obs_property_set_modified_callback(mask_source, setting_mask_source_source_modified);
 
@@ -188,7 +150,6 @@ void source_mask_top_properties(obs_properties_t *props, mask_source_data_t *dat
 
 	obs_property_set_modified_callback2(source_scaling, setting_mask_source_scaling_modified, (void *)data);
 }
-//load_source_mask_effect(mask_source_data_t *data)
 void source_mask_bot_properties(obs_properties_t *props, mask_source_data_t *data)
 {
 	obs_properties_t *mask_source_scaling_group = obs_properties_create();
@@ -398,11 +359,14 @@ static bool setting_mask_source_scale_by_modified(void *data, obs_properties_t *
 
 	uint32_t scale_by = (uint32_t)obs_data_get_int(settings, "mask_source_scale_by");
 
-	if (prior != scale_by) {
-		obs_source_t *mask = obs_weak_source_get_source(filter->mask_source_source);
-		uint32_t mask_width = obs_source_get_width(mask);
-		uint32_t mask_height = obs_source_get_height(mask);
-		obs_source_release(mask);
+	// Convert the old size setting to the new one, using the mask source's
+	// size (nothing to convert by without one).
+	obs_source_t *mask = prior != scale_by ? obs_get_source_by_name(obs_data_get_string(settings, "mask_source"))
+					       : NULL;
+	uint32_t mask_width = mask ? obs_source_get_width(mask) : 0;
+	uint32_t mask_height = mask ? obs_source_get_height(mask) : 0;
+	obs_source_release(mask);
+	if (mask_width && mask_height) {
 		switch (prior) {
 		case MASK_SOURCE_SCALE_BY_PERCENT: {
 			float scale = filter->mask_scale_pct;
@@ -432,24 +396,24 @@ static bool setting_mask_source_scale_by_modified(void *data, obs_properties_t *
 	}
 	switch (scale_by) {
 	case MASK_SOURCE_SCALE_BY_PERCENT:
-		mask_setting_visibility("mask_source_mask_pct", true, props);
-		mask_setting_visibility("mask_source_mask_width", false, props);
-		mask_setting_visibility("mask_source_mask_height", false, props);
+		setting_visibility("mask_source_mask_pct", true, props);
+		setting_visibility("mask_source_mask_width", false, props);
+		setting_visibility("mask_source_mask_height", false, props);
 		break;
 	case MASK_SOURCE_SCALE_BY_WIDTH:
-		mask_setting_visibility("mask_source_mask_pct", false, props);
-		mask_setting_visibility("mask_source_mask_width", true, props);
-		mask_setting_visibility("mask_source_mask_height", false, props);
+		setting_visibility("mask_source_mask_pct", false, props);
+		setting_visibility("mask_source_mask_width", true, props);
+		setting_visibility("mask_source_mask_height", false, props);
 		break;
 	case MASK_SOURCE_SCALE_BY_HEIGHT:
-		mask_setting_visibility("mask_source_mask_pct", false, props);
-		mask_setting_visibility("mask_source_mask_width", false, props);
-		mask_setting_visibility("mask_source_mask_height", true, props);
+		setting_visibility("mask_source_mask_pct", false, props);
+		setting_visibility("mask_source_mask_width", false, props);
+		setting_visibility("mask_source_mask_height", true, props);
 		break;
 	case MASK_SOURCE_SCALE_BY_WIDTH_HEIGHT:
-		mask_setting_visibility("mask_source_mask_pct", false, props);
-		mask_setting_visibility("mask_source_mask_width", true, props);
-		mask_setting_visibility("mask_source_mask_height", true, props);
+		setting_visibility("mask_source_mask_pct", false, props);
+		setting_visibility("mask_source_mask_width", true, props);
+		setting_visibility("mask_source_mask_height", true, props);
 		break;
 	}
 	return true;
@@ -465,8 +429,8 @@ static bool setting_mask_source_scaling_modified(void *data, obs_properties_t *p
 	if (prior != current) {
 		filter->mask_source_scaling = current;
 		load_source_mask_effect(filter);
-		mask_setting_visibility("mask_source_scaling_group",
-					filter->mask_source_scaling == MASK_SOURCE_SCALING_MANUAL, props);
+		setting_visibility("mask_source_scaling_group",
+				   filter->mask_source_scaling == MASK_SOURCE_SCALING_MANUAL, props);
 		return true;
 	}
 	return false;
@@ -521,19 +485,19 @@ static bool setting_mask_source_compression_modified(obs_properties_t *props, ob
 	int filter_type = (int)obs_data_get_int(settings, "mask_source_compression_list");
 	switch (filter_type) {
 	case MASK_SOURCE_COMPRESSION_NONE:
-		mask_setting_visibility("source_threshold_value", false, props);
-		mask_setting_visibility("source_range_min", false, props);
-		mask_setting_visibility("source_range_max", false, props);
+		setting_visibility("source_threshold_value", false, props);
+		setting_visibility("source_range_min", false, props);
+		setting_visibility("source_range_max", false, props);
 		break;
 	case MASK_SOURCE_COMPRESSION_THRESHOLD:
-		mask_setting_visibility("source_threshold_value", true, props);
-		mask_setting_visibility("source_range_min", false, props);
-		mask_setting_visibility("source_range_max", false, props);
+		setting_visibility("source_threshold_value", true, props);
+		setting_visibility("source_range_min", false, props);
+		setting_visibility("source_range_max", false, props);
 		break;
 	case MASK_SOURCE_COMPRESSION_RANGE:
-		mask_setting_visibility("source_threshold_value", false, props);
-		mask_setting_visibility("source_range_min", true, props);
-		mask_setting_visibility("source_range_max", true, props);
+		setting_visibility("source_threshold_value", false, props);
+		setting_visibility("source_range_min", true, props);
+		setting_visibility("source_range_max", true, props);
 		break;
 	}
 
@@ -548,156 +512,41 @@ bool setting_mask_source_filter_modified(obs_properties_t *props, obs_property_t
 	case MASK_SOURCE_FILTER_ALPHA:
 	case MASK_SOURCE_FILTER_GRAYSCALE:
 	case MASK_SOURCE_FILTER_LUMINOSITY:
-		mask_setting_visibility("mask_source_filter_red", false, props);
-		mask_setting_visibility("mask_source_filter_green", false, props);
-		mask_setting_visibility("mask_source_filter_blue", false, props);
-		mask_setting_visibility("mask_source_filter_alpha", false, props);
+		setting_visibility("mask_source_filter_red", false, props);
+		setting_visibility("mask_source_filter_green", false, props);
+		setting_visibility("mask_source_filter_blue", false, props);
+		setting_visibility("mask_source_filter_alpha", false, props);
 		break;
 	case MASK_SOURCE_FILTER_SLIDERS:
-		mask_setting_visibility("mask_source_filter_red", true, props);
-		mask_setting_visibility("mask_source_filter_green", true, props);
-		mask_setting_visibility("mask_source_filter_blue", true, props);
-		mask_setting_visibility("mask_source_filter_alpha", true, props);
+		setting_visibility("mask_source_filter_red", true, props);
+		setting_visibility("mask_source_filter_green", true, props);
+		setting_visibility("mask_source_filter_blue", true, props);
+		setting_visibility("mask_source_filter_alpha", true, props);
 		break;
 	}
 
 	return true;
 }
 
-static void set_render_params(mask_source_data_t *data, color_adjustments_data_t *color_adj)
+// Sets every uniform except the mask texture, for a mask of mask_width x mask_height.
+static void set_render_params(mask_source_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj,
+			      uint32_t mask_width, uint32_t mask_height)
 {
-	if (data->param_source_mask_positional_offset) {
-		gs_effect_set_vec2(data->param_source_mask_positional_offset, &data->positional_alignment);
-	}
-
-	if (data->param_source_mask_rotation) {
-		gs_effect_set_float(data->param_source_mask_rotation, data->rotation);
-	}
-
-	if (data->param_source_mask_position) {
-		gs_effect_set_vec2(data->param_source_mask_position, &data->mask_position);
-	}
-
-	if (data->param_source_mask_invert) {
-		gs_effect_set_bool(data->param_source_mask_invert, data->source_invert);
-	}
-
-	if (data->param_source_channel_multipliers) {
-		gs_effect_set_vec4(data->param_source_channel_multipliers, &data->channel_multipliers);
-	}
-
-	if (data->param_source_multiplier) {
-		gs_effect_set_float(data->param_source_multiplier, data->multiplier);
-	}
-
-	if (data->param_source_threshold_value) {
-		gs_effect_set_float(data->param_source_threshold_value, data->threshold_value);
-	}
-
-	if (data->param_source_range_min) {
-		gs_effect_set_float(data->param_source_range_min, data->range_min);
-	}
-
-	if (data->param_source_range_max) {
-		gs_effect_set_float(data->param_source_range_max, data->range_max);
-	}
-
-	if (data->param_source_min_brightness) {
-		const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
-		gs_effect_set_float(data->param_source_min_brightness, min_brightness);
-	}
-
-	if (data->param_source_max_brightness) {
-		const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness : 0.0f;
-		gs_effect_set_float(data->param_source_max_brightness, max_brightness);
-	}
-
-	if (data->param_source_min_contrast) {
-		const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-		gs_effect_set_float(data->param_source_min_contrast, min_contrast);
-	}
-
-	if (data->param_source_max_contrast) {
-		const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-		gs_effect_set_float(data->param_source_max_contrast, max_contrast);
-	}
-
-	if (data->param_source_min_saturation) {
-		const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation : 1.0f;
-		gs_effect_set_float(data->param_source_min_saturation, min_saturation);
-	}
-
-	if (data->param_source_max_saturation) {
-		const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation : 1.0f;
-		gs_effect_set_float(data->param_source_max_saturation, max_saturation);
-	}
-
-	if (data->param_source_min_hue_shift) {
-		const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-		gs_effect_set_float(data->param_source_min_hue_shift, min_hue_shift);
-	}
-
-	if (data->param_source_max_hue_shift) {
-		const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-		gs_effect_set_float(data->param_source_max_hue_shift, max_hue_shift);
-	}
-}
-
-gs_texrender_t *get_mask_source_texrender(mask_source_data_t *data, base_filter_data_t *base)
-{
-	gs_texrender_t *mask_source_render = NULL;
-
-	// Groups can take a few frames to register, so check to see if there is
-	// a mask source selected by the user (mask_source_name) but no registered
-	// mask source (mask_source_source).  If so, attempt to register the
-	// mask_source_source.
-	bool has_mask = !dstr_is_empty(&data->mask_source_name) &&
-			dstr_cmp(&data->mask_source_name, obs_module_text("MaskFilter.Common.None")) != 0;
-	if (!data->mask_source_source && has_mask) {
-		obs_source_t *mask_source = obs_get_source_by_name(data->mask_source_name.array);
-		if (mask_source) {
-			obs_weak_source_release(data->mask_source_source);
-			data->mask_source_source = obs_source_get_weak_source(mask_source);
-			obs_source_release(mask_source);
-		} else {
-			data->mask_source_source = NULL;
-		}
-	}
-
-	obs_source_t *source = data->mask_source_source ? obs_weak_source_get_source(data->mask_source_source) : NULL;
-	if (!source) {
-		obs_source_release(source);
-		return NULL;
-	}
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-	const enum gs_color_space space =
-		obs_source_get_color_space(source, OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	const enum gs_color_format format = gs_get_format_from_space(space);
-
-	// Set up a tex renderer for source
-	mask_source_render = gs_texrender_create(format, GS_ZS_NONE);
-	uint32_t base_width = obs_source_get_width(source);
-	uint32_t base_height = obs_source_get_height(source);
 	data->source_size.x = (float)base->width;
 	data->source_size.y = (float)base->height;
 
 	switch (data->mask_source_scale_by) {
 	case MASK_SOURCE_SCALE_BY_PERCENT:
-		data->mask_source_size.x = (float)base_width * data->mask_scale_pct;
-		data->mask_source_size.y = (float)base_height * data->mask_scale_pct;
+		data->mask_source_size.x = (float)mask_width * data->mask_scale_pct;
+		data->mask_source_size.y = (float)mask_height * data->mask_scale_pct;
 		break;
 	case MASK_SOURCE_SCALE_BY_WIDTH:
 		data->mask_source_size.x = data->mask_scale_width;
-		data->mask_source_size.y = (float)base_height * data->mask_scale_width / (float)base_width;
+		data->mask_source_size.y = (float)mask_height * data->mask_scale_width / (float)mask_width;
 		break;
 	case MASK_SOURCE_SCALE_BY_HEIGHT:
 		data->mask_source_size.y = data->mask_scale_height;
-		data->mask_source_size.x = (float)base_width * data->mask_scale_height / (float)base_height;
+		data->mask_source_size.x = (float)mask_width * data->mask_scale_height / (float)mask_height;
 		break;
 	case MASK_SOURCE_SCALE_BY_WIDTH_HEIGHT:
 		data->mask_source_size.x = data->mask_scale_width;
@@ -705,187 +554,66 @@ gs_texrender_t *get_mask_source_texrender(mask_source_data_t *data, base_filter_
 		break;
 	}
 
-	if (data->param_source_source_image_size) {
-		gs_effect_set_vec2(data->param_source_source_image_size, &data->source_size);
-	}
+	const struct source_mask_params *p = &data->params;
+	gs_effect_set_vec2(p->source_image_size, &data->source_size);
+	gs_effect_set_vec2(p->mask_image_size, &data->mask_source_size);
+	gs_effect_set_vec2(p->mask_offset, &data->mask_offset);
+	gs_effect_set_vec2(p->positional_offset, &data->positional_alignment);
+	gs_effect_set_float(p->mask_rotation, data->rotation);
+	gs_effect_set_vec2(p->mask_position, &data->mask_position);
+	gs_effect_set_bool(p->invert, data->source_invert);
+	gs_effect_set_vec4(p->channel_multipliers, &data->channel_multipliers);
+	gs_effect_set_float(p->multiplier, data->multiplier);
+	gs_effect_set_float(p->threshold_value, data->threshold_value);
+	gs_effect_set_float(p->range_min, data->range_min);
+	gs_effect_set_float(p->range_max, data->range_max);
+	color_adjustments_set_params(&p->adj, color_adj, NULL, 0.0f);
+}
 
-	if (data->param_source_mask_image_size) {
-		gs_effect_set_vec2(data->param_source_mask_image_size, &data->mask_source_size);
+static void draw_source_mask(mask_source_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj,
+			     gs_texture_t *mask_texture, uint32_t mask_width, uint32_t mask_height)
+{
+	if (!data->effect_source_mask || !mask_filter_begin(base)) {
+		return;
 	}
+	set_render_params(data, base, color_adj, mask_width, mask_height);
+	gs_effect_set_texture(data->params.source_image, mask_texture);
 
-	if (data->param_source_mask_offset) {
-		gs_effect_set_vec2(data->param_source_mask_offset, &data->mask_offset);
-	}
+	const bool adjust = base->mask_effect == MASK_EFFECT_ADJUSTMENT;
+	const char *technique = data->compression_type == MASK_SOURCE_COMPRESSION_THRESHOLD
+					? (adjust ? "AdjustmentsThreshold" : "AlphaThreshold")
+				: data->compression_type == MASK_SOURCE_COMPRESSION_RANGE
+					? (adjust ? "AdjustmentsRange" : "AlphaRange")
+				: adjust ? "Adjustments"
+					 : "Alpha";
+	mask_filter_end(base, data->effect_source_mask, technique);
+}
 
-	gs_blend_state_push();
-	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
-	if (gs_texrender_begin_with_color_space(mask_source_render, base_width, base_height, space)) {
-		const float w = (float)base_width;
-		const float h = (float)base_height;
-		struct vec4 clear_color;
-
-		vec4_zero(&clear_color);
-		gs_clear(GS_CLEAR_COLOR, &clear_color, 0.0f, 0);
-		gs_ortho(0.0f, w, 0.0f, h, -100.0f, 100.0f);
-		obs_source_video_render(source);
-		gs_texrender_end(mask_source_render);
-	}
-	gs_blend_state_pop();
-	obs_source_release(source);
-	return mask_source_render;
+void mask_source_tick(mask_source_data_t *data, float seconds)
+{
+	source_ref_tick(&data->mask_source, seconds);
 }
 
 void render_source_mask(mask_source_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
 {
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
+	obs_source_t *source = source_ref_get(&data->mask_source);
+	if (!source) {
 		obs_source_skip_video_filter(base->context);
-	} else {
-		set_render_params(data, color_adj);
-
-		gs_texrender_t *mask_source_render = get_mask_source_texrender(data, base);
-
-		if (mask_source_render == NULL) {
-			obs_source_skip_video_filter(base->context);
-			return;
-		}
-
-		gs_texture_t *source_texture = gs_texrender_get_texture(mask_source_render);
-
-		if (data->param_source_mask_source_image) {
-			gs_effect_set_texture(data->param_source_mask_source_image, source_texture);
-		}
-
-		char technique[32];
-		strcpy(technique, base->mask_effect == MASK_EFFECT_ADJUSTMENT ? "Adjustments" : "Alpha");
-		char *techniqueType = data->compression_type == MASK_SOURCE_COMPRESSION_THRESHOLD ? "Threshold"
-				      : data->compression_type == MASK_SOURCE_COMPRESSION_RANGE   ? "Range"
-												  : "";
-		strcat(technique, techniqueType);
-		const enum gs_color_format format = gs_get_format_from_space(source_space);
-		if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-								     OBS_NO_DIRECT_RENDERING)) {
-			gs_blend_state_push();
-			gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE,
-						   GS_BLEND_INVSRCALPHA);
-
-			obs_source_process_filter_tech_end(base->context, data->effect_source_mask, 0, 0, technique);
-
-			gs_blend_state_pop();
-		}
-		gs_texrender_destroy(mask_source_render);
+		return;
 	}
+	gs_texture_t *texture = mask_render_source(&data->source_mask_texrender, source);
+	draw_source_mask(data, base, color_adj, texture, obs_source_get_width(source), obs_source_get_height(source));
+	obs_source_release(source);
 }
 
 void render_image_mask(mask_source_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
 {
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
+	if (!data->mask_texture) {
 		obs_source_skip_video_filter(base->context);
-	} else {
-		set_render_params(data, color_adj);
-
-		gs_texture_t *source_texture = NULL;
-		if (data->mask_texture) {
-			source_texture = data->mask_texture;
-		} else {
-			obs_source_skip_video_filter(base->context);
-		}
-
-		uint32_t base_width = gs_texture_get_width(source_texture);
-		uint32_t base_height = gs_texture_get_height(source_texture);
-		data->source_size.x = (float)base->width;
-		data->source_size.y = (float)base->height;
-
-		switch (data->mask_source_scale_by) {
-		case MASK_SOURCE_SCALE_BY_PERCENT:
-			data->mask_source_size.x = (float)base_width * data->mask_scale_pct;
-			data->mask_source_size.y = (float)base_height * data->mask_scale_pct;
-			break;
-		case MASK_SOURCE_SCALE_BY_WIDTH:
-			data->mask_source_size.x = data->mask_scale_width;
-			data->mask_source_size.y = (float)base_height * data->mask_scale_width / (float)base_width;
-			break;
-		case MASK_SOURCE_SCALE_BY_HEIGHT:
-			data->mask_source_size.y = data->mask_scale_height;
-			data->mask_source_size.x = (float)base_width * data->mask_scale_height / (float)base_height;
-			break;
-		case MASK_SOURCE_SCALE_BY_WIDTH_HEIGHT:
-			data->mask_source_size.x = data->mask_scale_width;
-			data->mask_source_size.y = data->mask_scale_height;
-			break;
-		}
-
-		if (data->param_source_source_image_size) {
-			gs_effect_set_vec2(data->param_source_source_image_size, &data->source_size);
-		}
-
-		if (data->param_source_mask_image_size) {
-			gs_effect_set_vec2(data->param_source_mask_image_size, &data->mask_source_size);
-		}
-
-		if (data->param_source_mask_offset) {
-			gs_effect_set_vec2(data->param_source_mask_offset, &data->mask_offset);
-		}
-
-		if (data->param_source_mask_source_image && source_texture) {
-			gs_effect_set_texture(data->param_source_mask_source_image, source_texture);
-		} else {
-			gs_texrender_t *tmp = base->output_texrender;
-			base->output_texrender = base->input_texrender;
-			base->input_texrender = tmp;
-			return;
-		}
-
-		char technique[32];
-		strcpy(technique, base->mask_effect == MASK_EFFECT_ADJUSTMENT ? "Adjustments" : "Alpha");
-		char *techniqueType = data->compression_type == MASK_SOURCE_COMPRESSION_THRESHOLD ? "Threshold"
-				      : data->compression_type == MASK_SOURCE_COMPRESSION_RANGE   ? "Range"
-												  : "";
-		strcat(technique, techniqueType);
-		const enum gs_color_format format = gs_get_format_from_space(source_space);
-		if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-								     OBS_NO_DIRECT_RENDERING)) {
-			gs_blend_state_push();
-			gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE,
-						   GS_BLEND_INVSRCALPHA);
-
-			obs_source_process_filter_tech_end(base->context, data->effect_source_mask, 0, 0, technique);
-
-			gs_blend_state_pop();
-		}
+		return;
 	}
-}
-
-static void load_source_effect_files(mask_source_data_t *data)
-{
-	load_source_mask_effect(data);
+	draw_source_mask(data, base, color_adj, data->mask_texture, gs_texture_get_width(data->mask_texture),
+			 gs_texture_get_height(data->mask_texture));
 }
 
 static const char *get_addr_mode(uint32_t index)
@@ -901,111 +629,61 @@ static const char *get_addr_mode(uint32_t index)
 	return "Border";
 }
 
-// Loads the shader file at `effect_file_path` into *effect
-gs_effect_t *load_source_mask_file(gs_effect_t *effect, const char *effect_file_path, mask_source_data_t *data)
+// (Re)builds the source mask effect for the current scaling and boundary
+// settings. Called from the UI thread: the old effect is only destroyed, and
+// the new one and its uniforms published, while holding the graphics lock.
+static void load_source_mask_effect(mask_source_data_t *data)
 {
-	if (effect != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(effect);
-		effect = NULL;
-		obs_leave_graphics();
-	}
-	struct dstr shader_text = {0};
 	struct dstr filename = {0};
-
-	// Determine what defines we need at the top of our shader.
-
 	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, effect_file_path);
-	char *errors = NULL;
+	dstr_cat(&filename, "/shaders/masks/source-mask.effect");
 
-	const char *defines = (data->mask_source_scaling == MASK_SOURCE_SCALING_MANUAL) ? "#define MANUAL_SCALING 1"
-											: "";
-
-	dstr_cat(&shader_text, defines);
-	char *file_contents = mask_load_shader_from_file(filename.array);
+	struct dstr shader_text = {0};
+	if (data->mask_source_scaling == MASK_SOURCE_SCALING_MANUAL) {
+		dstr_cat(&shader_text, "#define MANUAL_SCALING 1");
+	}
+	char *file_contents = load_shader_from_file(filename.array);
 	dstr_cat(&shader_text, file_contents);
 	bfree(file_contents);
+	dstr_free(&filename);
 
 	dstr_replace(&shader_text, "<ADDR_U>", get_addr_mode(data->boundary_horizontal));
 	dstr_replace(&shader_text, "<ADDR_V>", get_addr_mode(data->boundary_vertical));
 
+	char *errors = NULL;
 	obs_enter_graphics();
-	effect = gs_effect_create(shader_text.array, NULL, &errors);
+	gs_effect_t *effect = shader_text.array ? gs_effect_create(shader_text.array, NULL, &errors) : NULL;
+	gs_effect_destroy(data->effect_source_mask);
+	data->effect_source_mask = effect;
+
+	struct source_mask_params *p = &data->params;
+	const struct effect_param_binding bindings[] = {
+		EFFECT_PARAM("source_image", p->source_image),
+		EFFECT_PARAM("source_image_size", p->source_image_size),
+		EFFECT_PARAM("mask_image_size", p->mask_image_size),
+		EFFECT_PARAM("mask_offset", p->mask_offset),
+		EFFECT_PARAM("mask_rotation", p->mask_rotation),
+		EFFECT_PARAM("positional_offset", p->positional_offset),
+		EFFECT_PARAM("mask_position", p->mask_position),
+		EFFECT_PARAM("invert", p->invert),
+		EFFECT_PARAM("channel_multipliers", p->channel_multipliers),
+		EFFECT_PARAM("multiplier", p->multiplier),
+		EFFECT_PARAM("threshold_value", p->threshold_value),
+		EFFECT_PARAM("range_min", p->range_min),
+		EFFECT_PARAM("range_max", p->range_max),
+	};
+	for (size_t i = 0; i < OBS_COUNTOF(bindings); i++) {
+		*bindings[i].param = effect ? gs_effect_get_param_by_name(effect, bindings[i].name) : NULL;
+	}
+	color_adjustments_load_params(&p->adj, effect);
 	obs_leave_graphics();
 
-	if (effect == NULL) {
-		blog(LOG_WARNING, "[Spectrum] Unable to load .effect file.  Errors:\n%s",
+	if (!effect) {
+		blog(LOG_WARNING, "[Spectrum] Unable to load source-mask.effect.  Errors:\n%s",
 		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
 	}
-
-	dstr_free(&filename);
+	bfree(errors);
 	dstr_free(&shader_text);
-
-	return effect;
-}
-
-static void load_source_mask_effect(mask_source_data_t *data)
-{
-	data->loading_effect = true;
-	const char *effect_file_path = "/shaders/masks/source-mask.effect";
-
-	data->effect_source_mask = load_source_mask_file(data->effect_source_mask, effect_file_path, data);
-	if (data->effect_source_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_source_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_source_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "image") == 0) {
-				data->param_source_mask_image = param;
-			} else if (strcmp(info.name, "source_image") == 0) {
-				data->param_source_mask_source_image = param;
-			} else if (strcmp(info.name, "source_image_size") == 0) {
-				data->param_source_source_image_size = param;
-			} else if (strcmp(info.name, "mask_image_size") == 0) {
-				data->param_source_mask_image_size = param;
-			} else if (strcmp(info.name, "mask_offset") == 0) {
-				data->param_source_mask_offset = param;
-			} else if (strcmp(info.name, "mask_rotation") == 0) {
-				data->param_source_mask_rotation = param;
-			} else if (strcmp(info.name, "positional_offset") == 0) {
-				data->param_source_mask_positional_offset = param;
-			} else if (strcmp(info.name, "mask_position") == 0) {
-				data->param_source_mask_position = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_source_mask_invert = param;
-			} else if (strcmp(info.name, "channel_multipliers") == 0) {
-				data->param_source_channel_multipliers = param;
-			} else if (strcmp(info.name, "multiplier") == 0) {
-				data->param_source_multiplier = param;
-			} else if (strcmp(info.name, "threshold_value") == 0) {
-				data->param_source_threshold_value = param;
-			} else if (strcmp(info.name, "range_min") == 0) {
-				data->param_source_range_min = param;
-			} else if (strcmp(info.name, "range_max") == 0) {
-				data->param_source_range_max = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_source_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_source_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_source_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_source_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_source_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_source_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_source_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_source_max_hue_shift = param;
-			}
-		}
-	}
-	data->loading_effect = false;
 }
 
 static float get_position_width_factor(uint32_t pa)

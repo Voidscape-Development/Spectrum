@@ -22,6 +22,7 @@ float tr_ease(int easing, float t)
 void tr_set_common(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, gs_texture_t *a, gs_texture_t *b,
 		   float progress, float raw, uint32_t cx, uint32_t cy)
 {
+	fx_filter_set_common(fx, effect, settings, NULL, 0.0f, cx, cy, true, 0.0f);
 	// The scenes are sampled through their sRGB views (linear light) and
 	// the output is linear, encoded by the sRGB framebuffer. Float
 	// (HDR / 16-bit) textures are linear already and are sampled as is.
@@ -33,7 +34,6 @@ void tr_set_common(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, g
 		gs_effect_set_texture_srgb(p, b);
 	fx_set_float(effect, "progress", progress);
 	fx_set_float(effect, "raw_progress", raw);
-	fx_filter_set_common(fx, effect, settings, NULL, 0.0f, cx, cy, true, 0.0f);
 }
 
 static void tr_callback(void *data, gs_texture_t *a, gs_texture_t *b, float t, uint32_t cx, uint32_t cy)
@@ -57,11 +57,6 @@ static void tr_callback(void *data, gs_texture_t *a, gs_texture_t *b, float t, u
 	}
 	gs_enable_framebuffer_srgb(previous);
 	obs_data_release(settings);
-}
-
-void *tr_create(const struct tr_def *def, obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&def->fx, settings, source);
 }
 
 void tr_video_render(void *data, gs_effect_t *effect)
@@ -101,15 +96,6 @@ enum gs_color_space tr_video_get_color_space(void *data, size_t count, const enu
 /* ------------------------------------------------------------------------
  * Properties
  * --------------------------------------------------------------------- */
-
-obs_property_t *tr_slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
-			  double step, const char *suffix)
-{
-	obs_property_t *p = obs_properties_add_float_slider(props, key, obs_module_text(text), min, max, step);
-	if (suffix)
-		obs_property_float_set_suffix(p, suffix);
-	return p;
-}
 
 void tr_defaults_common(obs_data_t *settings)
 {
@@ -166,8 +152,8 @@ void tr_add_edge_properties(obs_properties_t *props, fx_filter_t *fx, const char
 	obs_property_set_long_description(p, obs_module_text("Transition.EdgeStyle.Description"));
 
 	obs_properties_add_color_alpha(group, "tr_edge_color", obs_module_text("Transition.EdgeColor"));
-	tr_slider(group, "tr_edge_width", "Transition.EdgeWidth", 0.0, max_width, 0.1, width_suffix);
-	tr_slider(group, "tr_edge_intensity", "Transition.EdgeIntensity", 0.0, 400.0, 0.1, "%");
+	fx_slider(group, "tr_edge_width", "Transition.EdgeWidth", 0.0, max_width, 0.1, width_suffix);
+	fx_slider(group, "tr_edge_intensity", "Transition.EdgeIntensity", 0.0, 400.0, 0.1, "%");
 	obs_properties_add_group(props, "tr_edge_group", obs_module_text("Transition.EdgeGroup"), OBS_GROUP_NORMAL,
 				 group);
 

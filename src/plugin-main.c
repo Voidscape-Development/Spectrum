@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-module.h>
 #include <plugin-support.h>
 
+#include "common/fx-filter.h"
 #include "common/source-hooks.h"
 
 /* Every Spectrum filter registered below goes through the source hooks
@@ -69,8 +70,6 @@ extern struct obs_source_info spectrum_composite_filter;
 extern struct obs_source_info spectrum_warp_filter;
 extern struct obs_source_info spectrum_time_fx_filter;
 
-#include "common/fx-filter.h"
-
 // Registers a filter built on the fx framework, which supports Move
 // Transition interpolation.
 static void register_fx_filter(struct obs_source_info *info)
@@ -80,7 +79,7 @@ static void register_fx_filter(struct obs_source_info *info)
 }
 
 /* Optional hook provided by the Move Transition plugin, shared by the
- * blur and mask filters so they can interpolate between filter states. */
+ * filters that interpolate between filter states. */
 float (*move_get_transition_filter)(obs_source_t *filter_from, obs_source_t **filter_to) = NULL;
 
 MODULE_EXPORT const char *obs_module_name(void)
@@ -138,31 +137,27 @@ bool obs_module_load(void)
 	return true;
 }
 
+static void request_move_hook(const char *filter_id)
+{
+	struct calldata cd;
+	calldata_init(&cd);
+	calldata_set_string(&cd, "filter_id", filter_id);
+	if (proc_handler_call(obs_get_proc_handler(), "move_get_transition_filter_function", &cd)) {
+		void *callback = calldata_ptr(&cd, "callback");
+		if (callback)
+			move_get_transition_filter = callback;
+	}
+	calldata_free(&cd);
+}
+
 void obs_module_post_load(void)
 {
 	if (obs_get_module("move-transition") == NULL)
 		return;
-
-	const size_t fx_count = fx_filter_move_id_count();
-	const char *filter_ids[2 + 64];
-	size_t count = 0;
-	filter_ids[count++] = spectrum_blur_filter.id;
-	filter_ids[count++] = spectrum_mask_filter.id;
-	for (size_t i = 0; i < fx_count && count < OBS_COUNTOF(filter_ids); i++)
-		filter_ids[count++] = fx_filter_move_id(i);
-	proc_handler_t *ph = obs_get_proc_handler();
-
-	for (size_t i = 0; i < count; i++) {
-		struct calldata cd;
-		calldata_init(&cd);
-		calldata_set_string(&cd, "filter_id", filter_ids[i]);
-		if (proc_handler_call(ph, "move_get_transition_filter_function", &cd)) {
-			void *callback = calldata_ptr(&cd, "callback");
-			if (callback)
-				move_get_transition_filter = callback;
-		}
-		calldata_free(&cd);
-	}
+	request_move_hook(spectrum_blur_filter.id);
+	request_move_hook(spectrum_mask_filter.id);
+	for (size_t i = 0; i < fx_filter_move_id_count(); i++)
+		request_move_hook(fx_filter_move_id(i));
 }
 
 void obs_module_unload(void)

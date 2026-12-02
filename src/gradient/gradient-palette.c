@@ -106,29 +106,17 @@ static void init_srgb_lut(void)
 
 static struct lab rgb8_to_lab(const uint8_t *p)
 {
-	const float r = srgb_lut[p[0]], g = srgb_lut[p[1]], b = srgb_lut[p[2]];
-	const float l = cbrtf(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b);
-	const float m = cbrtf(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b);
-	const float s = cbrtf(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b);
-	struct lab out = {
-		0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s,
-		1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s,
-		0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s,
-	};
-	return out;
+	const float rgb[3] = {srgb_lut[p[0]], srgb_lut[p[1]], srgb_lut[p[2]]};
+	float lab[3];
+	gradient_linear_to_oklab(rgb, lab);
+	return (struct lab){lab[0], lab[1], lab[2]};
 }
 
 static uint32_t lab_to_color(struct lab c)
 {
-	const float l_ = c.l + 0.3963377774f * c.a + 0.2158037573f * c.b;
-	const float m_ = c.l - 0.1055613458f * c.a - 0.0638541728f * c.b;
-	const float s_ = c.l - 0.0894841775f * c.a - 1.2914855480f * c.b;
-	const float l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
-	const float rgb[3] = {
-		4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
-		-1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
-		-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s,
-	};
+	const float lab[3] = {c.l, c.a, c.b};
+	float rgb[3];
+	gradient_oklab_to_linear(lab, rgb);
 	uint32_t out = 0xFF000000u;
 	for (int i = 0; i < 3; i++) {
 		float v = gradient_linear_to_srgb(rgb[i] < 0.0f ? 0.0f : (rgb[i] > 1.0f ? 1.0f : rgb[i]));

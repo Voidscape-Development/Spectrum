@@ -4,7 +4,7 @@
 // rotated) and an optional opacity mask (another source or a gradient).
 
 #include "../common/fx-filter.h"
-#include "../stroke/obs-utils.h"
+#include "../common/obs-utils.h"
 
 #include <util/dstr.h>
 
@@ -118,35 +118,6 @@ static void composite_destroy_hook(fx_filter_t *fx)
 	bfree(d);
 }
 
-// Renders a source in float (linear light, premultiplied alpha, as OBS
-// composites), so smooth layers and masks don't step in 1/255 increments.
-static gs_texture_t *render_layer(obs_source_t *source, gs_texrender_t **texrender, uint32_t *w, uint32_t *h)
-{
-	const uint32_t width = obs_source_get_width(source);
-	const uint32_t height = obs_source_get_height(source);
-	if (!width || !height)
-		return NULL;
-	if (!*texrender)
-		*texrender = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
-	gs_texrender_reset(*texrender);
-	gs_blend_state_push();
-	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-	bool ok = false;
-	if (gs_texrender_begin_with_color_space(*texrender, width, height, GS_CS_SRGB_16F)) {
-		struct vec4 clear_color;
-		vec4_zero(&clear_color);
-		gs_clear(GS_CLEAR_COLOR, &clear_color, 0.0f, 0);
-		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
-		obs_source_video_render(source);
-		gs_texrender_end(*texrender);
-		ok = true;
-	}
-	gs_blend_state_pop();
-	*w = width;
-	*h = height;
-	return ok ? gs_texrender_get_texture(*texrender) : NULL;
-}
-
 // A referenced source's texture, unless it would render this filter again.
 static gs_texture_t *render_ref(fx_filter_t *fx, struct source_ref *ref, gs_texrender_t **texrender, uint32_t *w,
 				uint32_t *h)
@@ -154,7 +125,7 @@ static gs_texture_t *render_ref(fx_filter_t *fx, struct source_ref *ref, gs_texr
 	gs_texture_t *tex = NULL;
 	obs_source_t *source = source_ref_get(ref);
 	if (source && !ref->cycle && !is_self_reference(fx->context, source))
-		tex = render_layer(source, texrender, w, h);
+		tex = fx_render_source(source, texrender, w, h);
 	obs_source_release(source);
 	return tex;
 }
@@ -173,7 +144,7 @@ static void composite_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_
 		obs_source_t *image = obs_source_get_ref(d->image);
 		pthread_mutex_unlock(&d->image_mutex);
 		if (image)
-			layer = render_layer(image, &d->layer_texrender, &lw, &lh);
+			layer = fx_render_source(image, &d->layer_texrender, &lw, &lh);
 		obs_source_release(image);
 	} else {
 		layer = render_ref(fx, &d->layer_ref, &d->layer_texrender, &lw, &lh);
@@ -216,6 +187,7 @@ static void composite_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_
 }
 
 static const struct fx_filter_def composite_def = {
+	.name = "CompositeFilter",
 	.effect_file = "shaders/fx/composite.effect",
 	.gradient_prefix = CM_GRADIENT,
 	.dither_key = "cm_dither",
@@ -225,17 +197,6 @@ static const struct fx_filter_def composite_def = {
 	.tick = composite_tick_hook,
 	.destroy = composite_destroy_hook,
 };
-
-static const char *composite_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("CompositeFilter");
-}
-
-static void *composite_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&composite_def, settings, source);
-}
 
 static void composite_defaults(obs_data_t *settings)
 {
@@ -271,42 +232,28 @@ static void composite_defaults(obs_data_t *settings)
 	obs_data_release(tmp);
 }
 
-static void vis(obs_properties_t *props, const char *key, bool visible)
-{
-	obs_property_set_visible(obs_properties_get(props, key), visible);
-}
-
 static bool composite_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(p);
 	const int layer = (int)obs_data_get_int(settings, "cm_layer_type");
-	vis(props, "cm_layer_source", layer == LAYER_SOURCE);
-	vis(props, "cm_layer_image", layer == LAYER_IMAGE);
+	fx_set_visible(props, "cm_layer_source", layer == LAYER_SOURCE);
+	fx_set_visible(props, "cm_layer_image", layer == LAYER_IMAGE);
 	const int mask = (int)obs_data_get_int(settings, "cm_mask_type");
-	vis(props, "cm_mask_source", mask == MASK_LUMA || mask == MASK_ALPHA);
-	vis(props, "cm_mask_invert", mask != MASK_NONE);
-	vis(props, "cm_mask_layer", mask != MASK_NONE);
+	fx_set_visible(props, "cm_mask_source", mask == MASK_LUMA || mask == MASK_ALPHA);
+	fx_set_visible(props, "cm_mask_invert", mask != MASK_NONE);
+	fx_set_visible(props, "cm_mask_layer", mask != MASK_NONE);
 	gradient_set_visible(props, CM_GRADIENT, mask == MASK_GRADIENT);
 	if (mask == MASK_GRADIENT)
 		gradient_refresh_visibility(props, CM_GRADIENT, settings);
 	return true;
 }
 
-static obs_property_t *slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
-			      double step, const char *suffix)
-{
-	obs_property_t *p = obs_properties_add_float_slider(props, key, obs_module_text(text), min, max, step);
-	if (suffix)
-		obs_property_float_set_suffix(p, suffix);
-	return p;
-}
-
 static obs_property_t *source_list(obs_properties_t *props, const char *key, const char *text)
 {
 	obs_property_t *p = obs_properties_add_list(props, key, obs_module_text(text), OBS_COMBO_TYPE_EDITABLE,
 						    OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(stroke_add_source_to_list, p);
-	obs_enum_scenes(stroke_add_source_to_list, p);
+	obs_enum_sources(add_source_to_list, p);
+	obs_enum_scenes(add_source_to_list, p);
 	obs_property_list_insert_string(p, 0, "None", "");
 	return p;
 }
@@ -329,7 +276,7 @@ static obs_properties_t *composite_properties(void *data)
 	obs_properties_add_path(g, "cm_layer_image", obs_module_text("Composite.LayerImage"), OBS_PATH_FILE,
 				"Images (*.png *.jpg *.jpeg *.bmp *.tga *.gif *.webp *.psd);;All files (*.*)", NULL);
 	fx_add_blend_list(g, "cm_blend");
-	slider(g, "cm_opacity", "Composite.Opacity", 0.0, 100.0, 0.1, "%");
+	fx_slider(g, "cm_opacity", "Composite.Opacity", 0.0, 100.0, 0.1, "%");
 	p = obs_properties_add_list(g, "cm_composite", obs_module_text("Composite.Mode"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(p, obs_module_text("Composite.Mode.Over"), 1);
@@ -348,10 +295,10 @@ static obs_properties_t *composite_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("Composite.Placement.Fill"), PLACE_FILL);
 	obs_property_list_add_int(p, obs_module_text("Composite.Placement.Tile"), PLACE_TILE);
 	obs_property_list_add_int(p, obs_module_text("Composite.Placement.Original"), PLACE_ORIGINAL);
-	slider(g, "cm_x", "Composite.PositionX", -100.0, 200.0, 0.1, "%");
-	slider(g, "cm_y", "Composite.PositionY", -100.0, 200.0, 0.1, "%");
-	slider(g, "cm_scale", "Composite.Scale", 1.0, 1000.0, 0.1, "%");
-	slider(g, "cm_rotation", "Composite.Rotation", -360.0, 360.0, 0.1, "°");
+	fx_slider(g, "cm_x", "Composite.PositionX", -100.0, 200.0, 0.1, "%");
+	fx_slider(g, "cm_y", "Composite.PositionY", -100.0, 200.0, 0.1, "%");
+	fx_slider(g, "cm_scale", "Composite.Scale", 1.0, 1000.0, 0.1, "%");
+	fx_slider(g, "cm_rotation", "Composite.Rotation", -360.0, 360.0, 0.1, "°");
 	obs_properties_add_group(props, "cm_place_group", obs_module_text("Composite.PlacementGroup"), OBS_GROUP_NORMAL,
 				 g);
 
@@ -376,15 +323,7 @@ static obs_properties_t *composite_properties(void *data)
 }
 
 struct obs_source_info spectrum_composite_filter = {
-	.id = "spectrum_composite_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = composite_name,
-	.create = composite_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = fx_cb_render,
+	FX_FILTER_INFO("spectrum_composite_filter", composite_def),
 	.get_properties = composite_properties,
 	.get_defaults = composite_defaults,
 };

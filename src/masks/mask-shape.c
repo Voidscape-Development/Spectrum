@@ -1,213 +1,110 @@
 #include "mask-shape.h"
 #include "obs-utils.h"
 
+#include <stddef.h>
+
+static bool recenter_button_clicked(obs_properties_t *props, obs_property_t *property, void *data);
+static bool reset_size_button_clicked(obs_properties_t *props, obs_property_t *property, void *data);
+static bool setting_feather_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static bool setting_shape_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static bool setting_shape_relative_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static bool setting_corner_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static bool setting_shape_corner_style_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static bool setting_scale_type_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static bool setting_super_mode_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
+static void update_super_formula(mask_shape_data_t *data, obs_data_t *settings);
+static void shape_properties(obs_properties_t *props, obs_source_t *context, mask_shape_data_t *data);
+static void rectangle_corner_radius_properties(obs_properties_t *props);
+static obs_property_t *corner_style_list(obs_properties_t *props, const char *name, const char *label);
+static void feather_properties(obs_properties_t *props);
+static void scale_position_properties(obs_properties_t *props, obs_source_t *context, mask_shape_data_t *data);
+
+static const char *const shape_effect_files[SHAPE_SUPERFORMULA + 1] = {
+	[SHAPE_RECTANGLE] = "/shaders/masks/rectangular-mask.effect",
+	[SHAPE_CIRCLE] = "/shaders/masks/circle-mask.effect",
+	[SHAPE_ELLIPSE] = "/shaders/masks/ellipse-mask.effect",
+	[SHAPE_POLYGON] = "/shaders/masks/polygon-mask.effect",
+	[SHAPE_STAR] = "/shaders/masks/star-mask.effect",
+	[SHAPE_HEART] = "/shaders/masks/heart-mask.effect",
+	[SHAPE_SUPERFORMULA] = "/shaders/masks/superformula-mask.effect",
+};
+
+#define SHAPE_PARAM(name, field) {name, offsetof(struct shape_effect, field)}
+
+static const struct {
+	const char *name;
+	size_t offset;
+} shape_params[] = {
+	SHAPE_PARAM("uv_size", uv_size),
+	SHAPE_PARAM("mask_position", mask_position),
+	SHAPE_PARAM("global_position", global_position),
+	SHAPE_PARAM("global_scale", global_scale),
+	SHAPE_PARAM("zoom", zoom),
+	SHAPE_PARAM("alpha_zero", alpha_zero),
+	SHAPE_PARAM("invert", invert),
+	SHAPE_PARAM("feather_amount", feather_amount),
+	SHAPE_PARAM("sin_rot", sin_rot),
+	SHAPE_PARAM("sin_theta", sin_rot),
+	SHAPE_PARAM("cos_rot", cos_rot),
+	SHAPE_PARAM("cos_theta", cos_rot),
+	SHAPE_PARAM("corner_radius", corner_radius),
+	SHAPE_PARAM("corner_style", corner_style),
+	SHAPE_PARAM("squircle_exponent", squircle_exponent),
+	SHAPE_PARAM("width", width),
+	SHAPE_PARAM("height", height),
+	SHAPE_PARAM("aspect_ratio", aspect_ratio),
+	SHAPE_PARAM("item_crop", item_crop),
+	SHAPE_PARAM("feather_shift", feather_shift),
+	SHAPE_PARAM("aa_scale", aa_scale),
+	SHAPE_PARAM("radius", radius),
+	SHAPE_PARAM("ellipse", ellipse),
+	SHAPE_PARAM("num_sides", num_sides),
+	SHAPE_PARAM("theta", theta),
+	SHAPE_PARAM("theta_2", theta_2),
+	SHAPE_PARAM("theta_s", theta_s),
+	SHAPE_PARAM("an", an),
+	SHAPE_PARAM("en", en),
+	SHAPE_PARAM("acs", acs),
+	SHAPE_PARAM("ecs", ecs),
+	SHAPE_PARAM("size", size),
+	SHAPE_PARAM("a", a),
+	SHAPE_PARAM("b", b),
+	SHAPE_PARAM("m", m),
+	SHAPE_PARAM("n1", n1),
+	SHAPE_PARAM("n2", n2),
+	SHAPE_PARAM("n3", n3),
+	SHAPE_PARAM("min_r", min_r),
+};
+
+static void load_shape_effect(struct shape_effect *se, const char *file)
+{
+	se->effect = load_shader_effect(NULL, file);
+	color_adjustments_load_params(&se->adj, se->effect);
+	if (!se->effect) {
+		return;
+	}
+	for (size_t i = 0; i < OBS_COUNTOF(shape_params); i++) {
+		gs_eparam_t **slot = (gs_eparam_t **)((char *)se + shape_params[i].offset);
+		if (!*slot) {
+			*slot = gs_effect_get_param_by_name(se->effect, shape_params[i].name);
+		}
+	}
+}
+
 mask_shape_data_t *mask_shape_create()
 {
 	mask_shape_data_t *data = bzalloc(sizeof(mask_shape_data_t));
-
-	data->effect_rectangle_mask = NULL;
-	data->effect_circle_mask = NULL;
-	data->effect_polygon_mask = NULL;
-	data->effect_ellipse_mask = NULL;
-	data->effect_star_mask = NULL;
-	data->effect_heart_mask = NULL;
-
-	data->param_rectangle_image = NULL;
-	data->param_rectangle_uv_size = NULL;
-	data->param_rectangle_mask_position = NULL;
-	data->param_rectangle_width = NULL;
-	data->param_rectangle_height = NULL;
-	data->param_rectangle_sin_theta = NULL;
-	data->param_rectangle_cos_theta = NULL;
-	data->param_rectangle_alpha_zero = NULL;
-	data->param_global_position = NULL;
-	data->param_global_scale = NULL;
-	data->param_corner_radius = NULL;
-	data->param_rectangle_item_crop = NULL;
-	data->param_rect_aspect_ratio = NULL;
-	data->param_rectangle_aa_scale = NULL;
-	data->param_rectangle_corner_style = NULL;
-	data->param_rectangle_squircle_exponent = NULL;
-	data->param_rectangle_feather_amount = NULL;
-	data->param_rectangle_feather_shift = NULL;
-	data->param_rectangle_zoom = NULL;
-	data->param_rectangle_min_brightness = NULL;
-	data->param_rectangle_max_brightness = NULL;
-	data->param_rectangle_min_contrast = NULL;
-	data->param_rectangle_max_contrast = NULL;
-	data->param_rectangle_min_saturation = NULL;
-	data->param_rectangle_max_saturation = NULL;
-	data->param_rectangle_min_hue_shift = NULL;
-	data->param_rectangle_max_hue_shift = NULL;
-
-	data->param_circle_image = NULL;
-	data->param_circle_uv_size = NULL;
-	data->param_circle_mask_position = NULL;
-	data->param_circle_global_position = NULL;
-	data->param_circle_global_scale = NULL;
-	data->param_circle_radius = NULL;
-	data->param_circle_zoom = NULL;
-	data->param_circle_alpha_zero = NULL;
-	data->param_circle_feather_amount = NULL;
-	data->param_circle_min_brightness = NULL;
-	data->param_circle_max_brightness = NULL;
-	data->param_circle_min_contrast = NULL;
-	data->param_circle_max_contrast = NULL;
-	data->param_circle_min_saturation = NULL;
-	data->param_circle_max_saturation = NULL;
-	data->param_circle_min_hue_shift = NULL;
-	data->param_circle_max_hue_shift = NULL;
-
-	data->param_polygon_image = NULL;
-	data->param_polygon_uv_size = NULL;
-	data->param_polygon_mask_position = NULL;
-	data->param_polygon_sin_rot = NULL;
-	data->param_polygon_cos_rot = NULL;
-	data->param_polygon_theta = NULL;
-	data->param_polygon_theta_2 = NULL;
-	data->param_polygon_theta_s = NULL;
-	data->param_polygon_radius = NULL;
-	data->param_polygon_num_sides = NULL;
-	data->param_polygon_global_position = NULL;
-	data->param_polygon_global_scale = NULL;
-	data->param_polygon_corner_radius = NULL;
-	data->param_polygon_corner_style = NULL;
-	data->param_polygon_squircle_exponent = NULL;
-	data->param_polygon_zoom = NULL;
-	data->param_polygon_alpha_zero = NULL;
-	data->param_polygon_feather_amount = NULL;
-	data->param_polygon_min_brightness = NULL;
-	data->param_polygon_max_brightness = NULL;
-	data->param_polygon_min_contrast = NULL;
-	data->param_polygon_max_contrast = NULL;
-	data->param_polygon_min_saturation = NULL;
-	data->param_polygon_max_saturation = NULL;
-	data->param_polygon_min_hue_shift = NULL;
-	data->param_polygon_max_hue_shift = NULL;
-
-	data->param_ellipse_image = NULL;
-	data->param_ellipse_uv_size = NULL;
-	data->param_ellipse_mask_position = NULL;
-	data->param_ellipse_global_position = NULL;
-	data->param_ellipse_global_scale = NULL;
-	data->param_ellipse_sin_rot = NULL;
-	data->param_ellipse_cos_rot = NULL;
-	data->param_ellipse_ellipse = NULL;
-	data->param_ellipse_zoom = NULL;
-	data->param_ellipse_alpha_zero = NULL;
-	data->param_ellipse_feather_amount = NULL;
-	data->param_ellipse_min_brightness = NULL;
-	data->param_ellipse_max_brightness = NULL;
-	data->param_ellipse_min_contrast = NULL;
-	data->param_ellipse_max_contrast = NULL;
-	data->param_ellipse_min_saturation = NULL;
-	data->param_ellipse_max_saturation = NULL;
-	data->param_ellipse_min_hue_shift = NULL;
-	data->param_ellipse_max_hue_shift = NULL;
-
-	data->param_star_image = NULL;
-	data->param_star_uv_size = NULL;
-	data->param_star_mask_position = NULL;
-	data->param_star_global_position = NULL;
-	data->param_star_global_scale = NULL;
-	data->param_star_sin_rot = NULL;
-	data->param_star_cos_rot = NULL;
-	data->param_star_alpha_zero = NULL;
-	data->param_star_radius = NULL;
-	data->param_star_corner_radius = NULL;
-	data->param_star_corner_style = NULL;
-	data->param_star_squircle_exponent = NULL;
-	data->param_star_an = NULL;
-	data->param_star_en = NULL;
-	data->param_star_acs = NULL;
-	data->param_star_ecs = NULL;
-	data->param_star_zoom = NULL;
-	data->param_star_feather_amount = NULL;
-	data->param_star_min_brightness = NULL;
-	data->param_star_max_brightness = NULL;
-	data->param_star_min_contrast = NULL;
-	data->param_star_max_contrast = NULL;
-	data->param_star_min_saturation = NULL;
-	data->param_star_max_saturation = NULL;
-	data->param_star_min_hue_shift = NULL;
-	data->param_star_max_hue_shift = NULL;
-
-	data->param_heart_image = NULL;
-	data->param_heart_uv_size = NULL;
-	data->param_heart_mask_position = NULL;
-	data->param_heart_global_position = NULL;
-	data->param_heart_global_scale = NULL;
-	data->param_heart_sin_rot = NULL;
-	data->param_heart_cos_rot = NULL;
-	data->param_heart_alpha_zero = NULL;
-	data->param_heart_size = NULL;
-	data->param_heart_zoom = NULL;
-	data->param_heart_corner_radius = NULL;
-	data->param_heart_corner_style = NULL;
-	data->param_heart_squircle_exponent = NULL;
-	data->param_heart_feather_amount = NULL;
-	data->param_heart_min_brightness = NULL;
-	data->param_heart_max_brightness = NULL;
-	data->param_heart_min_contrast = NULL;
-	data->param_heart_max_contrast = NULL;
-	data->param_heart_min_saturation = NULL;
-	data->param_heart_max_saturation = NULL;
-	data->param_heart_min_hue_shift = NULL;
-	data->param_heart_max_hue_shift = NULL;
-
-	data->param_super_uv_size = NULL;
-	data->param_super_mask_position = NULL;
-	data->param_super_zoom = NULL;
-	data->param_super_global_position = NULL;
-	data->param_super_global_scale = NULL;
-	data->param_super_sin_theta = NULL;
-	data->param_super_cos_theta = NULL;
-	data->param_super_invert = NULL;
-	data->param_super_alpha_zero = NULL;
-	data->param_super_m = NULL;
-	data->param_super_n1 = NULL;
-	data->param_super_n2 = NULL;
-	data->param_super_n3 = NULL;
-	data->param_super_a = NULL;
-	data->param_super_b = NULL;
-	data->param_super_min_r = NULL;
-	data->param_super_min_brightness = NULL;
-	data->param_super_max_brightness = NULL;
-	data->param_super_min_contrast = NULL;
-	data->param_super_max_contrast = NULL;
-	data->param_super_min_saturation = NULL;
-	data->param_super_max_saturation = NULL;
-	data->param_super_min_hue_shift = NULL;
-	data->param_super_max_hue_shift = NULL;
-
-	load_shape_effect_files(data);
-	data->last_scale_type = (uint32_t)0;
+	for (uint32_t type = SHAPE_RECTANGLE; type <= SHAPE_SUPERFORMULA; type++) {
+		load_shape_effect(&data->effects[type], shape_effect_files[type]);
+	}
 	return data;
 }
 
 void mask_shape_destroy(mask_shape_data_t *data)
 {
 	obs_enter_graphics();
-	if (data->effect_rectangle_mask) {
-		gs_effect_destroy(data->effect_rectangle_mask);
-	}
-	if (data->effect_circle_mask) {
-		gs_effect_destroy(data->effect_circle_mask);
-	}
-	if (data->effect_ellipse_mask) {
-		gs_effect_destroy(data->effect_ellipse_mask);
-	}
-	if (data->effect_polygon_mask) {
-		gs_effect_destroy(data->effect_polygon_mask);
-	}
-	if (data->effect_star_mask) {
-		gs_effect_destroy(data->effect_star_mask);
-	}
-	if (data->effect_heart_mask) {
-		gs_effect_destroy(data->effect_heart_mask);
-	}
-	if (data->effect_super_mask) {
-		gs_effect_destroy(data->effect_super_mask);
+	for (uint32_t type = SHAPE_RECTANGLE; type <= SHAPE_SUPERFORMULA; type++) {
+		gs_effect_destroy(data->effects[type].effect);
 	}
 	obs_leave_graphics();
 
@@ -264,7 +161,7 @@ static float mask_height(obs_data_t *settings)
 	return 0.0f;
 }
 
-void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_data_t *settings, int version)
+void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_data_t *settings)
 {
 	obs_source_t *target = obs_filter_get_target(base->context);
 	uint32_t iWidth = obs_source_get_base_width(target);
@@ -282,15 +179,9 @@ void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_da
 	data->mask_center.y = (float)obs_data_get_double(settings, "shape_center_y");
 	data->global_position.x = (float)obs_data_get_double(settings, "position_x");
 	data->global_position.y = (float)obs_data_get_double(settings, "position_y");
-	if (version == 1) {
-		data->global_scale = base->mask_effect == MASK_EFFECT_ALPHA
-					     ? (float)obs_data_get_double(settings, "position_scale")
-					     : 100.0f;
-	} else {
-		data->global_scale = base->mask_effect == MASK_EFFECT_ALPHA && data->shape_relative
-					     ? (float)obs_data_get_double(settings, "position_scale")
-					     : 100.0f;
-	}
+	data->global_scale = base->mask_effect == MASK_EFFECT_ALPHA && data->shape_relative
+				     ? (float)obs_data_get_double(settings, "position_scale")
+				     : 100.0f;
 
 	data->zoom = base->mask_effect == MASK_EFFECT_ALPHA ? (float)obs_data_get_double(settings, "source_zoom")
 							    : 100.0f;
@@ -416,7 +307,7 @@ void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_da
 	data->heart_size = heart_size - data->star_corner_radius;
 }
 
-void update_super_formula(mask_shape_data_t *data, obs_data_t *settings)
+static void update_super_formula(mask_shape_data_t *data, obs_data_t *settings)
 {
 	int super_mode = (int)obs_data_get_int(settings, "super_mode");
 
@@ -460,11 +351,8 @@ void update_super_formula(mask_shape_data_t *data, obs_data_t *settings)
 	}
 }
 
-void mask_shape_defaults(obs_data_t *settings, int version)
+void mask_shape_defaults(obs_data_t *settings)
 {
-	// Version specific settings
-	double position_scale = (version == 1 ? 120.0 : 100.0);
-
 	obs_data_set_default_int(settings, "shape_type", SHAPE_RECTANGLE);
 	obs_data_set_default_bool(settings, "shape_frame_check", false);
 	obs_data_set_default_double(settings, "shape_center_x", -1.e9);
@@ -474,7 +362,7 @@ void mask_shape_defaults(obs_data_t *settings, int version)
 	obs_data_set_default_double(settings, "rectangle_height", 600.0);
 	obs_data_set_default_double(settings, "position_x", -1.e9);
 	obs_data_set_default_double(settings, "position_y", -1.e9);
-	obs_data_set_default_double(settings, "position_scale", position_scale);
+	obs_data_set_default_double(settings, "position_scale", 100.0);
 	obs_data_set_default_double(settings, "mask_source_filter_multiplier", 1.0);
 	obs_data_set_default_double(settings, "source_zoom", 100.0);
 	obs_data_set_default_bool(settings, "shape_relative", false);
@@ -957,309 +845,122 @@ static bool setting_feather_type_modified(obs_properties_t *props, obs_property_
 	int feather_type = (int)obs_data_get_int(settings, "shape_feather_type");
 	switch (feather_type) {
 	case MASK_SHAPE_FEATHER_NONE:
-		mask_setting_visibility("shape_feather_amount", false, props);
+		setting_visibility("shape_feather_amount", false, props);
 		break;
 	case MASK_SHAPE_FEATHER_INNER:
 	case MASK_SHAPE_FEATHER_MIDDLE:
 	case MASK_SHAPE_FEATHER_OUTER:
-		mask_setting_visibility("shape_feather_amount", true, props);
+		setting_visibility("shape_feather_amount", true, props);
 		break;
 	}
 
 	return true;
 }
 
-bool setting_shape_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
+#define SHAPE_BIT(type) (1u << (type))
+#define ALL_SHAPES                                                                                       \
+	(SHAPE_BIT(SHAPE_RECTANGLE) | SHAPE_BIT(SHAPE_CIRCLE) | SHAPE_BIT(SHAPE_ELLIPSE) |               \
+	 SHAPE_BIT(SHAPE_POLYGON) | SHAPE_BIT(SHAPE_STAR) | SHAPE_BIT(SHAPE_HEART) |                      \
+	 SHAPE_BIT(SHAPE_SUPERFORMULA))
+
+// The geometry properties each shape type shows.
+static const struct {
+	const char *name;
+	uint32_t shapes;
+} shape_type_props[] = {
+	{"rectangle_width", SHAPE_BIT(SHAPE_RECTANGLE)},
+	{"rectangle_height", SHAPE_BIT(SHAPE_RECTANGLE)},
+	{"rectangle_rounded_corners_group", SHAPE_BIT(SHAPE_RECTANGLE)},
+	{"circle_radius", SHAPE_BIT(SHAPE_CIRCLE) | SHAPE_BIT(SHAPE_POLYGON)},
+	{"shape_ellipse_a", SHAPE_BIT(SHAPE_ELLIPSE)},
+	{"shape_ellipse_b", SHAPE_BIT(SHAPE_ELLIPSE)},
+	{"shape_num_sides", SHAPE_BIT(SHAPE_POLYGON)},
+	{"shape_corner_radius", SHAPE_BIT(SHAPE_POLYGON)},
+	{"shape_star_num_points", SHAPE_BIT(SHAPE_STAR)},
+	{"shape_star_outer_radius", SHAPE_BIT(SHAPE_STAR)},
+	{"shape_star_inner_radius", SHAPE_BIT(SHAPE_STAR)},
+	{"star_corner_radius", SHAPE_BIT(SHAPE_STAR) | SHAPE_BIT(SHAPE_HEART)},
+	{"heart_size", SHAPE_BIT(SHAPE_HEART)},
+	{"shape_rotation", ALL_SHAPES & ~SHAPE_BIT(SHAPE_CIRCLE)},
+	{"shape_feather_group", ALL_SHAPES & ~SHAPE_BIT(SHAPE_SUPERFORMULA)},
+	{"super_mode", SHAPE_BIT(SHAPE_SUPERFORMULA)},
+};
+
+static bool setting_shape_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
-	UNUSED_PARAMETER(p);
-	uint32_t mask_type = (uint32_t)obs_data_get_int(settings, "mask_type");
-	if (mask_type != MASK_TYPE_SHAPE) {
+	if ((uint32_t)obs_data_get_int(settings, "mask_type") != MASK_TYPE_SHAPE) {
 		return false;
 	}
-	uint32_t shape_type = (uint32_t)obs_data_get_int(settings, "shape_type");
-	uint32_t effect_type = (uint32_t)obs_data_get_int(settings, "mask_effect");
-	bool relative = obs_data_get_bool(settings, "shape_relative");
-	switch (shape_type) {
-	case SHAPE_RECTANGLE:
-		mask_setting_visibility("rectangle_width", true, props);
-		mask_setting_visibility("rectangle_height", true, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", true, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
+	const uint32_t shape_type = (uint32_t)obs_data_get_int(settings, "shape_type");
+	const uint32_t shape_bit = shape_type <= SHAPE_SUPERFORMULA ? SHAPE_BIT(shape_type) : 0;
+	const bool alpha = obs_data_get_int(settings, "mask_effect") == MASK_EFFECT_ALPHA;
+	const bool relative = obs_data_get_bool(settings, "shape_relative");
 
-		mask_setting_visibility("shape_feather_group", true, props);
-		break;
-	case SHAPE_CIRCLE:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", true, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", false, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
-		break;
-	case SHAPE_ELLIPSE:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_ellipse_a", true, props);
-		mask_setting_visibility("shape_ellipse_b", true, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
-		break;
-	case SHAPE_POLYGON:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", true, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_num_sides", true, props);
-		mask_setting_visibility("shape_corner_radius", true, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
-		break;
-	case SHAPE_STAR:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", true, props);
-		mask_setting_visibility("shape_star_outer_radius", true, props);
-		mask_setting_visibility("shape_star_inner_radius", true, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", true, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
-		break;
-	case SHAPE_HEART:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", true, props);
-		mask_setting_visibility("heart_size", true, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
-		break;
-	case SHAPE_SUPERFORMULA:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", true, props);
-		mask_setting_visibility("super_info", true, props);
-		mask_setting_visibility("super_width", true, props);
-		mask_setting_visibility("super_height", true, props);
-		mask_setting_visibility("super_m", true, props);
-		mask_setting_visibility("super_n1", true, props);
-		mask_setting_visibility("super_n2", true, props);
-		mask_setting_visibility("super_n3", true, props);
-		setting_super_mode_modified(props, p, settings);
-
-		mask_setting_visibility("shape_feather_group", false, props);
-
-		break;
+	for (size_t i = 0; i < OBS_COUNTOF(shape_type_props); i++) {
+		setting_visibility(shape_type_props[i].name, (shape_type_props[i].shapes & shape_bit) != 0, props);
 	}
-	mask_setting_visibility("source_zoom", effect_type == MASK_EFFECT_ALPHA, props);
+	setting_super_mode_modified(props, p, settings);
+
+	setting_visibility("source_zoom", alpha, props);
 	obs_property_t *group = obs_properties_get(props, "rectangle_source_group");
-	const char *group_name =
-		effect_type == MASK_EFFECT_ALPHA && relative ? obs_module_text("MaskFilter.Shape.Rectangle.SourceGroup")
-		: effect_type == MASK_EFFECT_ALPHA ? obs_module_text("MaskFilter.Shape.Rectangle.MaskGeometryGroup")
+	const char *group_name = alpha && relative ? obs_module_text("MaskFilter.Shape.Rectangle.SourceGroup")
+				 : alpha           ? obs_module_text("MaskFilter.Shape.Rectangle.MaskGeometryGroup")
 						   : obs_module_text("MaskFilter.Shape.Rectangle.GeometryGroup");
 	obs_property_set_description(group, group_name);
-	mask_setting_visibility("shape_relative", effect_type == MASK_EFFECT_ALPHA, props);
+	setting_visibility("shape_relative", alpha, props);
 	setting_shape_corner_style_modified(props, p, settings);
 	return true;
 }
 
-bool setting_super_mode_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
+// The superformula properties each super mode shows.
+static const struct {
+	const char *name;
+	int64_t mode;
+} super_mode_props[] = {
+	{"super_squircle_size", SHAPE_SUPER_SQUIRCLE},
+	{"super_squircle_curvature", SHAPE_SUPER_SQUIRCLE},
+	{"super_ellipse_width", SHAPE_SUPER_SUPERELLIPSE},
+	{"super_ellipse_height", SHAPE_SUPER_SUPERELLIPSE},
+	{"super_ellipse_curvature", SHAPE_SUPER_SUPERELLIPSE},
+	{"super_info", SHAPE_SUPER_SUPERFORMULA},
+	{"super_width", SHAPE_SUPER_SUPERFORMULA},
+	{"super_height", SHAPE_SUPER_SUPERFORMULA},
+	{"super_m", SHAPE_SUPER_SUPERFORMULA},
+	{"super_n1", SHAPE_SUPER_SUPERFORMULA},
+	{"super_n2", SHAPE_SUPER_SUPERFORMULA},
+	{"super_n3", SHAPE_SUPER_SUPERFORMULA},
+};
+
+// Shows the selected super mode's properties, only while the shape is a
+// superformula: OBS runs this callback on every properties refresh.
+static bool setting_super_mode_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
+{
+	UNUSED_PARAMETER(p);
+	if ((uint32_t)obs_data_get_int(settings, "mask_type") != MASK_TYPE_SHAPE) {
+		return false;
+	}
+	const int64_t mode = obs_data_get_int(settings, "shape_type") == SHAPE_SUPERFORMULA
+				     ? obs_data_get_int(settings, "super_mode")
+				     : 0;
+	for (size_t i = 0; i < OBS_COUNTOF(super_mode_props); i++) {
+		setting_visibility(super_mode_props[i].name, super_mode_props[i].mode == mode, props);
+	}
+	return true;
+}
+
+static bool setting_shape_relative_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(p);
 	uint32_t mask_type = (uint32_t)obs_data_get_int(settings, "mask_type");
 	if (mask_type != MASK_TYPE_SHAPE) {
-		return false;
-	}
-	uint32_t mode = (uint32_t)obs_data_get_int(settings, "super_mode");
-
-	switch (mode) {
-	case SHAPE_SUPER_SQUIRCLE:
-		mask_setting_visibility("super_squircle_size", true, props);
-		mask_setting_visibility("super_squircle_curvature", true, props);
-
-		mask_setting_visibility("super_ellipse_width", false, props);
-		mask_setting_visibility("super_ellipse_height", false, props);
-		mask_setting_visibility("super_ellipse_curvature", false, props);
-
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		break;
-	case SHAPE_SUPER_SUPERELLIPSE:
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-
-		mask_setting_visibility("super_ellipse_width", true, props);
-		mask_setting_visibility("super_ellipse_height", true, props);
-		mask_setting_visibility("super_ellipse_curvature", true, props);
-
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		break;
-	case SHAPE_SUPER_SUPERFORMULA:
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-
-		mask_setting_visibility("super_ellipse_width", false, props);
-		mask_setting_visibility("super_ellipse_height", false, props);
-		mask_setting_visibility("super_ellipse_curvature", false, props);
-
-		mask_setting_visibility("super_info", true, props);
-		mask_setting_visibility("super_width", true, props);
-		mask_setting_visibility("super_height", true, props);
-		mask_setting_visibility("super_m", true, props);
-		mask_setting_visibility("super_n1", true, props);
-		mask_setting_visibility("super_n2", true, props);
-		mask_setting_visibility("super_n3", true, props);
-		break;
-	}
-
-	return true;
-}
-
-bool setting_shape_relative_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
-{
-	UNUSED_PARAMETER(p);
-	uint32_t mask_type = (uint32_t)obs_data_get_int(settings, "mask_type");
-	if (mask_type != MASK_TYPE_SHAPE && mask_type != MASK_TYPE_FONT_AWESOME) {
 		return false;
 	}
 	bool relative = obs_data_get_bool(settings, "shape_relative");
 	uint32_t mask_effect = (uint32_t)obs_data_get_int(settings, "mask_effect");
 	if (relative && mask_effect == MASK_EFFECT_ALPHA) {
-		mask_setting_visibility("scale_position_group", true, props);
+		setting_visibility("scale_position_group", true, props);
 	} else {
-		mask_setting_visibility("scale_position_group", false, props);
+		setting_visibility("scale_position_group", false, props);
 	}
 	setting_shape_type_modified(props, p, settings);
 	return true;
@@ -1277,26 +978,26 @@ static bool setting_corner_type_modified(obs_properties_t *props, obs_property_t
 	bool squircle = false;
 	switch (corner_type) {
 	case MASK_CORNER_UNIFORM:
-		mask_setting_visibility("rectangle_corner_radius", true, props);
-		mask_setting_visibility("rectangle_corner_radius_tl", false, props);
-		mask_setting_visibility("rectangle_corner_radius_tr", false, props);
-		mask_setting_visibility("rectangle_corner_radius_bl", false, props);
-		mask_setting_visibility("rectangle_corner_radius_br", false, props);
-		mask_setting_visibility("rectangle_corner_style", true, props);
+		setting_visibility("rectangle_corner_radius", true, props);
+		setting_visibility("rectangle_corner_radius_tl", false, props);
+		setting_visibility("rectangle_corner_radius_tr", false, props);
+		setting_visibility("rectangle_corner_radius_bl", false, props);
+		setting_visibility("rectangle_corner_radius_br", false, props);
+		setting_visibility("rectangle_corner_style", true, props);
 		for (size_t i = 0; i < OBS_COUNTOF(custom_styles); i++) {
-			mask_setting_visibility(custom_styles[i], false, props);
+			setting_visibility(custom_styles[i], false, props);
 		}
 		squircle = obs_data_get_int(settings, "rectangle_corner_style") == MASK_CORNER_STYLE_SQUIRCLE;
 		break;
 	case MASK_CORNER_CUSTOM:
-		mask_setting_visibility("rectangle_corner_radius", false, props);
-		mask_setting_visibility("rectangle_corner_radius_tl", true, props);
-		mask_setting_visibility("rectangle_corner_radius_tr", true, props);
-		mask_setting_visibility("rectangle_corner_radius_bl", true, props);
-		mask_setting_visibility("rectangle_corner_radius_br", true, props);
-		mask_setting_visibility("rectangle_corner_style", false, props);
+		setting_visibility("rectangle_corner_radius", false, props);
+		setting_visibility("rectangle_corner_radius_tl", true, props);
+		setting_visibility("rectangle_corner_radius_tr", true, props);
+		setting_visibility("rectangle_corner_radius_bl", true, props);
+		setting_visibility("rectangle_corner_radius_br", true, props);
+		setting_visibility("rectangle_corner_style", false, props);
 		for (size_t i = 0; i < OBS_COUNTOF(custom_styles); i++) {
-			mask_setting_visibility(custom_styles[i], true, props);
+			setting_visibility(custom_styles[i], true, props);
 			squircle = squircle ||
 				   obs_data_get_int(settings, custom_styles[i]) == MASK_CORNER_STYLE_SQUIRCLE;
 		}
@@ -1304,7 +1005,7 @@ static bool setting_corner_type_modified(obs_properties_t *props, obs_property_t
 	default:
 		return false;
 	}
-	mask_setting_visibility("rectangle_squircle_exponent", squircle, props);
+	setting_visibility("rectangle_squircle_exponent", squircle, props);
 	return true;
 }
 
@@ -1317,8 +1018,8 @@ static bool setting_shape_corner_style_modified(obs_properties_t *props, obs_pro
 	uint32_t shape_type = (uint32_t)obs_data_get_int(settings, "shape_type");
 	bool has_corners = shape_type == SHAPE_POLYGON || shape_type == SHAPE_STAR || shape_type == SHAPE_HEART;
 	bool squircle = obs_data_get_int(settings, "shape_corner_style") == MASK_CORNER_STYLE_SQUIRCLE;
-	mask_setting_visibility("shape_corner_style", has_corners, props);
-	mask_setting_visibility("shape_squircle_exponent", has_corners && squircle, props);
+	setting_visibility("shape_corner_style", has_corners, props);
+	setting_visibility("shape_squircle_exponent", has_corners && squircle, props);
 	return true;
 }
 
@@ -1332,34 +1033,32 @@ static bool setting_scale_type_modified(void *data, obs_properties_t *props, obs
 	uint32_t type = (uint32_t)obs_data_get_int(settings, "scale_type");
 	uint32_t last_type = filter->last_scale_type;
 
-	uint32_t sfMode = (uint32_t)obs_data_get_int(settings, "super_mode");
-	bool isSuperForumula = filter->mask_shape_type == SHAPE_SUPERFORMULA && sfMode == SHAPE_SUPER_SUPERFORMULA;
-	float width = filter->mask_shape_type == isSuperForumula ? filter->fWidth : mask_width(settings);
-	float height = filter->mask_shape_type == isSuperForumula ? filter->fHeight : mask_height(settings);
-	float pct = filter->last_scale_type == MASK_SCALE_WIDTH
-			    ? (float)obs_data_get_double(settings, "position_scale") / width
-		    : filter->last_scale_type == MASK_SCALE_HEIGHT
-			    ? (float)obs_data_get_double(settings, "position_scale") / height
-			    : (float)obs_data_get_double(settings, "position_scale") / 100.0f;
-
 	if (last_type == 0 || type == last_type) {
 		filter->last_scale_type = type;
 		return false;
 	}
-	if (type == MASK_SCALE_WIDTH) {
-		obs_property_t *scale_p = obs_properties_get(props, "position_scale");
 
-		obs_property_float_set_limits(scale_p, (double)0.0, 100.0 * (double)width, (double)1.0);
+	// Same sizes as mask_shape_update() scales by.
+	uint32_t sfMode = (uint32_t)obs_data_get_int(settings, "super_mode");
+	bool isSuperForumula = filter->mask_shape_type == SHAPE_SUPERFORMULA && sfMode == SHAPE_SUPER_SUPERFORMULA;
+	float width = isSuperForumula ? filter->fWidth : mask_width(settings);
+	float height = isSuperForumula ? filter->fHeight : mask_height(settings);
+	float scale = (float)obs_data_get_double(settings, "position_scale");
+	float pct = last_type == MASK_SCALE_WIDTH    ? scale / width
+		    : last_type == MASK_SCALE_HEIGHT ? scale / height
+						     : scale / 100.0f;
+
+	obs_property_t *scale_p = obs_properties_get(props, "position_scale");
+	if (type == MASK_SCALE_WIDTH) {
+		obs_property_float_set_limits(scale_p, 0.0, 100.0 * (double)width, 1.0);
 		obs_data_set_double(settings, "position_scale", (double)width * pct);
 		obs_property_float_set_suffix(scale_p, "px");
 	} else if (type == MASK_SCALE_HEIGHT) {
-		obs_property_t *scale_p = obs_properties_get(props, "position_scale");
-		obs_property_float_set_limits(scale_p, (double)0.0, 100.0 * (double)height, (double)1.0);
+		obs_property_float_set_limits(scale_p, 0.0, 100.0 * (double)height, 1.0);
 		obs_data_set_double(settings, "position_scale", height * pct);
 		obs_property_float_set_suffix(scale_p, "px");
 	} else {
-		obs_property_t *scale_p = obs_properties_get(props, "position_scale");
-		obs_property_float_set_limits(scale_p, (double)0.0, (double)10000.0, (double)0.1);
+		obs_property_float_set_limits(scale_p, 0.0, 10000.0, 0.1);
 		obs_data_set_double(settings, "position_scale", pct * 100.0f);
 		obs_property_float_set_suffix(scale_p, "%");
 	}
@@ -1367,9 +1066,80 @@ static bool setting_scale_type_modified(void *data, obs_properties_t *props, obs
 	return true;
 }
 
+static inline float lerpf(float a, float b, float f)
+{
+	return a * (1.0f - f) + b * f;
+}
+
+static void set_float(gs_eparam_t *param, float value)
+{
+	if (param) {
+		gs_effect_set_float(param, value);
+	}
+}
+
+static void set_vec2(gs_eparam_t *param, const struct vec2 *value)
+{
+	if (param) {
+		gs_effect_set_vec2(param, value);
+	}
+}
+
+// Rectangle geometry during a Move transition: blends towards data_to, or
+// without one, opens the mask up to the whole frame.
+static void set_rectangle_transition_params(const struct shape_effect *se, const mask_shape_data_t *data,
+					    const mask_shape_data_t *to, const base_filter_data_t *base, float f)
+{
+	const struct vec2 zero = {0};
+	const struct vec2 frame_center = {.x = base->width / 2.0f, .y = base->height / 2.0f};
+
+	const float scale = lerpf(data->shape_relative ? data->global_scale / 100.0f : 1.0f,
+				  to ? (to->shape_relative ? to->global_scale / 100.0f : 1.0f) : 1.0f, f);
+	gs_effect_set_float(se->zoom, lerpf(data->zoom / 100.0f, to ? to->zoom / 100.f : 1.0f, f));
+
+	const struct vec2 center_to = to ? to->mask_center : frame_center;
+	struct vec2 center;
+	vec2_set(&center, lerpf(data->mask_center.x, center_to.x, f), lerpf(data->mask_center.y, center_to.y, f));
+	gs_effect_set_vec2(se->mask_position, &center);
+
+	gs_effect_set_float(se->width, lerpf(data->rectangle_width, to ? to->rectangle_width : (float)base->width, f));
+	gs_effect_set_float(se->height,
+			    lerpf(data->rectangle_height, to ? to->rectangle_height : (float)base->height, f));
+	gs_effect_set_float(se->alpha_zero,
+			    lerpf(data->frame_check ? 0.3f : 0.0f, to && to->frame_check ? 0.3f : 0.0f, f));
+	gs_effect_set_float(se->sin_rot, lerpf(sinf(data->rotation), to ? sinf(to->rotation) : 0.0f, f));
+	gs_effect_set_float(se->cos_rot, lerpf(cosf(data->rotation), to ? cosf(to->rotation) : 1.0f, f));
+	gs_effect_set_float(se->feather_amount, lerpf(data->feather_amount, to ? to->feather_amount : 0.0f, f));
+	gs_effect_set_float(se->feather_shift, lerpf(data->feather_shift, to ? to->feather_shift : 0.0f, f));
+
+	const struct vec2 *pos_from = data->shape_relative ? &data->global_position : &data->mask_center;
+	const struct vec2 *pos_to = to ? (to->shape_relative ? &to->global_position : &to->mask_center)
+				       : (data->shape_relative ? &zero : &frame_center);
+	struct vec2 position;
+	vec2_set(&position, lerpf(pos_from->x, pos_to->x, f), lerpf(pos_from->y, pos_to->y, f));
+	gs_effect_set_vec2(se->global_position, &position);
+	gs_effect_set_float(se->global_scale, scale);
+
+	struct vec4 radius;
+	for (size_t i = 0; i < 4; i++) {
+		radius.ptr[i] =
+			lerpf(data->rectangle_corner_radius.ptr[i], to ? to->rectangle_corner_radius.ptr[i] : 0.0f, f);
+	}
+	gs_effect_set_vec4(se->corner_radius, &radius);
+	gs_effect_set_vec4(se->corner_style,
+			   to && f >= 0.5f ? &to->rectangle_corner_style : &data->rectangle_corner_style);
+	gs_effect_set_float(se->squircle_exponent,
+			    to ? lerpf(data->rectangle_squircle_exponent, to->rectangle_squircle_exponent, f)
+			       : data->rectangle_squircle_exponent);
+}
+
 void render_shape_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj,
 		       mask_shape_data_t *data_to, color_adjustments_data_t *color_adj_to, float f)
 {
+	uint32_t type = data->mask_shape_type;
+	if (type < SHAPE_RECTANGLE || type > SHAPE_SUPERFORMULA) {
+		return;
+	}
 	if (data_to &&
 	    (data->mask_shape_type != data_to->mask_shape_type || data->invert_mask != data_to->invert_mask)) {
 		if (f > 0.5f) {
@@ -1379,1271 +1149,115 @@ void render_shape_mask(mask_shape_data_t *data, base_filter_data_t *base, color_
 		}
 		data_to = NULL;
 	}
-	switch (data->mask_shape_type) {
-	case SHAPE_RECTANGLE:
-		render_rectangle_mask(data, base, color_adj, data_to, color_adj_to, f);
-		break;
-	case SHAPE_CIRCLE:
-		render_circle_mask(data, base, color_adj);
-		break;
-	case SHAPE_POLYGON:
-		render_polygon_mask(data, base, color_adj);
-		break;
-	case SHAPE_ELLIPSE:
-		if (fabs(data->ellipse.x - data->ellipse.y) > 0.01) {
-			render_ellipse_mask(data, base, color_adj);
-		} else {
-			float tmp = data->radius;
-			data->radius = data->ellipse.x;
-			render_circle_mask(data, base, color_adj);
-			data->radius = tmp;
-		}
-		break;
-	case SHAPE_STAR:
-		render_star_mask(data, base, color_adj);
-		break;
-	case SHAPE_HEART:
-		render_heart_mask(data, base, color_adj);
-		break;
-	case SHAPE_SUPERFORMULA:
-		render_superfunction_mask(data, base, color_adj);
-		break;
+
+	// A circular ellipse is drawn as a circle.
+	float radius = data->radius;
+	if (type == SHAPE_ELLIPSE && fabs(data->ellipse.x - data->ellipse.y) <= 0.01) {
+		type = SHAPE_CIRCLE;
+		radius = data->ellipse.x;
 	}
-}
 
-static void render_rectangle_mask(mask_shape_data_t *data, base_filter_data_t *base,
-				  color_adjustments_data_t *color_adj, mask_shape_data_t *data_to,
-				  color_adjustments_data_t *color_adj_to, float f)
-{
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
-		obs_source_skip_video_filter(base->context);
-	}
-	// Round the corners the scene item's crop / Crop to Bounding Box leaves visible; far off when uncropped.
-	// Read before the filter starts rendering, while the item's render transform is still current.
-	struct vec4 item_crop;
-	if (base->mask_effect != MASK_EFFECT_ALPHA ||
-	    !mask_get_item_crop(obs_filter_get_parent(base->context), &item_crop))
-		vec4_set(&item_crop, -1.e5f, -1.e5f, -1.e5f, -1.e5f);
-	const char *technique = base->mask_effect == MASK_EFFECT_ALPHA && !data->frame_check  ? "Alpha"
-				: base->mask_effect == MASK_EFFECT_ALPHA && data->frame_check ? "AlphaFrameCheck"
-											      : "Adjustments";
-	const enum gs_color_format format = gs_get_format_from_space(source_space);
-	if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-							     OBS_NO_DIRECT_RENDERING)) {
-		if (f != 0.0f) {
-			if (data_to) {
-				float scale_factor =
-					(data->shape_relative ? data->global_scale / 100.0f : 1.0f) * (1.0f - f) +
-					(data_to->shape_relative ? data_to->global_scale / 100.0f : 1.0f) * f;
-
-				gs_effect_set_float(data->param_rectangle_zoom,
-						    data->zoom / 100.0f * (1.0f - f) + data_to->zoom / 100.f * f);
-				struct vec2 mask_center;
-				mask_center.x = data->mask_center.x * (1.0f - f) + data_to->mask_center.x * f;
-				mask_center.y = data->mask_center.y * (1.0f - f) + data_to->mask_center.y * f;
-				gs_effect_set_vec2(data->param_rectangle_mask_position, &mask_center);
-				gs_effect_set_float(data->param_rectangle_width,
-						    data->rectangle_width * (1.0f - f) + data_to->rectangle_width * f);
-				gs_effect_set_float(data->param_rectangle_alpha_zero,
-						    (data->frame_check ? 0.3f : 0.0f) * (1.0f - f) +
-							    (data_to->frame_check ? 0.3f : 0.0f) * f);
-				gs_effect_set_float(data->param_rectangle_height,
-						    data->rectangle_height * (1.0f - f) +
-							    data_to->rectangle_height * f);
-				gs_effect_set_float(data->param_rectangle_sin_theta,
-						    sinf(data->rotation) * (1.0f - f) + sinf(data_to->rotation) * f);
-				gs_effect_set_float(data->param_rectangle_cos_theta,
-						    cosf(data->rotation) * (1.0f - f) + cosf(data_to->rotation) * f);
-				gs_effect_set_float(data->param_rectangle_feather_amount,
-						    data->feather_amount * (1.0f - f) + data_to->feather_amount * f);
-				gs_effect_set_float(data->param_rectangle_feather_shift,
-						    data->feather_shift * (1.0f - f) + data_to->feather_shift * f);
-				struct vec2 global_position;
-				if (data->shape_relative) {
-					global_position.x = data->global_position.x * (1.0f - f);
-					global_position.y = data->global_position.y * (1.0f - f);
-				} else {
-					global_position.x = data->mask_center.x * (1.0f - f);
-					global_position.y = data->mask_center.y * (1.0f - f);
-				}
-				if (data_to->shape_relative) {
-					global_position.x += data_to->global_position.x * f;
-					global_position.y += data_to->global_position.y * f;
-				} else {
-					global_position.x += data_to->mask_center.x * f;
-					global_position.y += data_to->mask_center.y * f;
-				}
-				gs_effect_set_vec2(data->param_global_position, &global_position);
-
-				gs_effect_set_float(data->param_global_scale, scale_factor);
-
-				struct vec4 rectangle_corner_radius;
-				rectangle_corner_radius.x = data->rectangle_corner_radius.x * (1.0f - f) +
-							    data_to->rectangle_corner_radius.x * f;
-				rectangle_corner_radius.y = data->rectangle_corner_radius.y * (1.0f - f) +
-							    data_to->rectangle_corner_radius.y * f;
-				rectangle_corner_radius.z = data->rectangle_corner_radius.z * (1.0f - f) +
-							    data_to->rectangle_corner_radius.z * f;
-				rectangle_corner_radius.w = data->rectangle_corner_radius.w * (1.0f - f) +
-							    data_to->rectangle_corner_radius.w * f;
-				gs_effect_set_vec4(data->param_corner_radius, &rectangle_corner_radius);
-				gs_effect_set_vec4(data->param_rectangle_corner_style,
-						   f < 0.5f ? &data->rectangle_corner_style
-							    : &data_to->rectangle_corner_style);
-				gs_effect_set_float(data->param_rectangle_squircle_exponent,
-						    data->rectangle_squircle_exponent * (1.0f - f) +
-							    data_to->rectangle_squircle_exponent * f);
-			} else {
-				float scale_factor =
-					(data->shape_relative ? data->global_scale / 100.0f : 1.0f) * (1.0f - f) + f;
-
-				gs_effect_set_float(data->param_rectangle_zoom, data->zoom / 100.0f * (1.0f - f) + f);
-				struct vec2 mask_center;
-				mask_center.x = data->mask_center.x * (1.0f - f) + base->width / 2.0f * f;
-				mask_center.y = data->mask_center.y * (1.0f - f) + base->height / 2.0f * f;
-				gs_effect_set_vec2(data->param_rectangle_mask_position, &mask_center);
-				gs_effect_set_float(data->param_rectangle_width,
-						    data->rectangle_width * (1.0f - f) + base->width * f);
-				gs_effect_set_float(data->param_rectangle_alpha_zero,
-						    (data->frame_check ? 0.3f : 0.0f) * (1.0f - f));
-				gs_effect_set_float(data->param_rectangle_height,
-						    data->rectangle_height * (1.0f - f) + base->height * f);
-				gs_effect_set_float(data->param_rectangle_sin_theta, sinf(data->rotation) * (1.0f - f));
-				gs_effect_set_float(data->param_rectangle_cos_theta,
-						    cosf(data->rotation) * (1.0f - f) + f);
-				gs_effect_set_float(data->param_rectangle_feather_amount,
-						    data->feather_amount * (1.0f - f));
-				gs_effect_set_float(data->param_rectangle_feather_shift,
-						    data->feather_shift * (1.0f - f));
-				struct vec2 global_position;
-				if (data->shape_relative) {
-					global_position.x = data->global_position.x * (1.0f - f);
-					global_position.y = data->global_position.y * (1.0f - f);
-				} else {
-					global_position.x = data->mask_center.x * (1.0f - f) + base->width / 2.0f * f;
-					global_position.y = data->mask_center.y * (1.0f - f) + base->height / 2.0f * f;
-				}
-				gs_effect_set_vec2(data->param_global_position, &global_position);
-
-				gs_effect_set_float(data->param_global_scale, scale_factor);
-
-				struct vec4 rectangle_corner_radius;
-				rectangle_corner_radius.x = data->rectangle_corner_radius.x * (1.0f - f);
-				rectangle_corner_radius.y = data->rectangle_corner_radius.y * (1.0f - f);
-				rectangle_corner_radius.z = data->rectangle_corner_radius.z * (1.0f - f);
-				rectangle_corner_radius.w = data->rectangle_corner_radius.w * (1.0f - f);
-				gs_effect_set_vec4(data->param_corner_radius, &rectangle_corner_radius);
-				gs_effect_set_vec4(data->param_rectangle_corner_style, &data->rectangle_corner_style);
-				gs_effect_set_float(data->param_rectangle_squircle_exponent,
-						    data->rectangle_squircle_exponent);
-			}
-			if (color_adj_to) {
-				const float min_brightness =
-					(color_adj->adj_brightness ? color_adj->min_brightness : 0.0f) * (1.0f - f) +
-					(color_adj_to->adj_brightness ? color_adj_to->min_brightness : 0.0f) * f;
-				gs_effect_set_float(data->param_rectangle_min_brightness, min_brightness);
-
-				const float max_brightness =
-					(color_adj->adj_brightness ? color_adj->max_brightness : 0.0f) * (1.0f - f) +
-					(color_adj_to->adj_brightness ? color_adj_to->max_brightness : 0.0f) * f;
-				gs_effect_set_float(data->param_rectangle_max_brightness, max_brightness);
-
-				const float min_contrast =
-					(color_adj->adj_contrast ? color_adj->min_contrast : 0.0f) * (1.0f - f) +
-					(color_adj_to->adj_contrast ? color_adj_to->min_contrast : 0.0f) * f;
-				gs_effect_set_float(data->param_rectangle_min_contrast, min_contrast);
-
-				const float max_contrast =
-					(color_adj->adj_contrast ? color_adj->max_contrast : 0.0f) * (1.0f - f) +
-					(color_adj_to->adj_contrast ? color_adj_to->max_contrast : 0.0f);
-				gs_effect_set_float(data->param_rectangle_max_contrast, max_contrast);
-
-				const float min_saturation =
-					(color_adj->adj_saturation ? color_adj->min_saturation : 1.0f) * (1.0f - f) +
-					(color_adj_to->adj_saturation ? color_adj_to->min_saturation : 1.0f) * f;
-				gs_effect_set_float(data->param_rectangle_min_saturation, min_saturation);
-
-				const float max_saturation =
-					(color_adj->adj_saturation ? color_adj->max_saturation : 1.0f) * (1.0f - f) +
-					(color_adj_to->adj_saturation ? color_adj_to->max_saturation : 1.0f) * f;
-				gs_effect_set_float(data->param_rectangle_max_saturation, max_saturation);
-
-				const float min_hue_shift =
-					(color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f) * (1.0f - f) +
-					(color_adj_to->adj_hue_shift ? color_adj_to->min_hue_shift : 0.0f) * f;
-				gs_effect_set_float(data->param_rectangle_min_hue_shift, min_hue_shift);
-
-				const float max_hue_shift =
-					(color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f) * (1.0f - f) +
-					(color_adj_to->adj_hue_shift ? color_adj_to->max_hue_shift : 1.0f) * f;
-				gs_effect_set_float(data->param_rectangle_max_hue_shift, max_hue_shift);
-			} else {
-				const float min_brightness =
-					(color_adj->adj_brightness ? color_adj->min_brightness : 0.0f) * (1.0f - f);
-				gs_effect_set_float(data->param_rectangle_min_brightness, min_brightness);
-
-				const float max_brightness =
-					(color_adj->adj_brightness ? color_adj->max_brightness : 0.0f) * (1.0f - f);
-				gs_effect_set_float(data->param_rectangle_max_brightness, max_brightness);
-
-				const float min_contrast =
-					(color_adj->adj_contrast ? color_adj->min_contrast : 0.0f) * (1.0f - f);
-				gs_effect_set_float(data->param_rectangle_min_contrast, min_contrast);
-
-				const float max_contrast =
-					(color_adj->adj_contrast ? color_adj->max_contrast : 0.0f) * (1.0f - f);
-				gs_effect_set_float(data->param_rectangle_max_contrast, max_contrast);
-
-				const float min_saturation =
-					(color_adj->adj_saturation ? color_adj->min_saturation : 1.0f) * (1.0f - f) + f;
-				gs_effect_set_float(data->param_rectangle_min_saturation, min_saturation);
-
-				const float max_saturation =
-					(color_adj->adj_saturation ? color_adj->max_saturation : 1.0f) * (1.0f - f) + f;
-				gs_effect_set_float(data->param_rectangle_max_saturation, max_saturation);
-
-				const float min_hue_shift =
-					(color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f) * (1.0f - f);
-				gs_effect_set_float(data->param_rectangle_min_hue_shift, min_hue_shift);
-
-				const float max_hue_shift =
-					(color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f) * (1.0f - f) + f;
-				gs_effect_set_float(data->param_rectangle_max_hue_shift, max_hue_shift);
-			}
-		} else {
-			float scale_factor = data->shape_relative ? data->global_scale / 100.0f : 1.0f;
-			gs_effect_set_float(data->param_rectangle_zoom, data->zoom / 100.0f);
-			gs_effect_set_vec2(data->param_rectangle_mask_position, &data->mask_center);
-			gs_effect_set_float(data->param_rectangle_width, data->rectangle_width);
-			gs_effect_set_float(data->param_rectangle_alpha_zero, data->frame_check ? 0.3f : 0.0f);
-			gs_effect_set_float(data->param_rectangle_height, data->rectangle_height);
-			gs_effect_set_float(data->param_rectangle_sin_theta, (float)sin(data->rotation));
-			gs_effect_set_float(data->param_rectangle_cos_theta, (float)cos(data->rotation));
-			gs_effect_set_float(data->param_rectangle_feather_amount, data->feather_amount);
-			gs_effect_set_float(data->param_rectangle_feather_shift, data->feather_shift);
-
-			if (data->shape_relative) {
-				gs_effect_set_vec2(data->param_global_position, &data->global_position);
-			} else {
-				gs_effect_set_vec2(data->param_global_position, &data->mask_center);
-			}
-
-			gs_effect_set_float(data->param_global_scale, scale_factor);
-			gs_effect_set_vec4(data->param_corner_radius, &data->rectangle_corner_radius);
-			gs_effect_set_vec4(data->param_rectangle_corner_style, &data->rectangle_corner_style);
-			gs_effect_set_float(data->param_rectangle_squircle_exponent, data->rectangle_squircle_exponent);
-
-			const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
-			gs_effect_set_float(data->param_rectangle_min_brightness, min_brightness);
-
-			const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness : 0.0f;
-			gs_effect_set_float(data->param_rectangle_max_brightness, max_brightness);
-
-			const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-			gs_effect_set_float(data->param_rectangle_min_contrast, min_contrast);
-
-			const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-			gs_effect_set_float(data->param_rectangle_max_contrast, max_contrast);
-
-			const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation : 1.0f;
-			gs_effect_set_float(data->param_rectangle_min_saturation, min_saturation);
-
-			const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation : 1.0f;
-			gs_effect_set_float(data->param_rectangle_max_saturation, max_saturation);
-
-			const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-			gs_effect_set_float(data->param_rectangle_min_hue_shift, min_hue_shift);
-
-			const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-			gs_effect_set_float(data->param_rectangle_max_hue_shift, max_hue_shift);
-		}
-
-		gs_effect_set_float(data->param_rectangle_invert, data->invert_mask ? 1.0f : 0.0f);
-		gs_effect_set_vec4(data->param_rectangle_item_crop, &item_crop);
-
-		struct vec2 box_ar;
-		box_ar.x = (float)base->width / (float)fmin((double)base->width, (double)base->height);
-		box_ar.y = (float)base->height / (float)fmin((double)base->width, (double)base->height);
-
-		gs_effect_set_vec2(data->param_rect_aspect_ratio, &box_ar);
-
-		float aa_scale = 5.0f / (float)base->height;
-		gs_effect_set_float(data->param_rectangle_aa_scale, aa_scale);
-
-		struct vec2 uv_size;
-		uv_size.x = (float)base->width;
-		uv_size.y = (float)base->height;
-		gs_effect_set_vec2(data->param_rectangle_uv_size, &uv_size);
-
-		gs_blend_state_push();
-		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		obs_source_process_filter_tech_end(base->context, data->effect_rectangle_mask, 0, 0, technique);
-		gs_blend_state_pop();
-	}
-}
-
-static void render_polygon_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
-{
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
-		obs_source_skip_video_filter(base->context);
-	}
-	const char *technique = base->mask_effect == MASK_EFFECT_ALPHA && !data->frame_check  ? "Alpha"
-				: base->mask_effect == MASK_EFFECT_ALPHA && data->frame_check ? "AlphaFrameCheck"
-											      : "Adjustments";
-	const enum gs_color_format format = gs_get_format_from_space(source_space);
-	if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-							     OBS_NO_DIRECT_RENDERING)) {
-
-		float scale_factor = data->global_scale / 100.0f;
-
-		gs_effect_set_float(data->param_polygon_invert, data->invert_mask ? 1.0f : 0.0f);
-		gs_effect_set_float(data->param_polygon_zoom, data->zoom / 100.0f);
-		gs_effect_set_vec2(data->param_polygon_mask_position, &data->mask_center);
-		gs_effect_set_float(data->param_polygon_sin_rot, (float)sin(data->rotation));
-		gs_effect_set_float(data->param_polygon_cos_rot, (float)cos(data->rotation));
-		gs_effect_set_float(data->param_polygon_alpha_zero, data->frame_check ? 0.3f : 0.0f);
-		gs_effect_set_float(data->param_polygon_theta, data->theta);
-		gs_effect_set_float(data->param_polygon_theta_2, 2.0f * data->theta);
-		gs_effect_set_vec2(data->param_polygon_theta_s, &data->theta_s);
-		gs_effect_set_float(data->param_polygon_corner_radius, data->shape_corner_radius);
-		gs_effect_set_float(data->param_polygon_corner_style, data->shape_corner_style);
-		gs_effect_set_float(data->param_polygon_squircle_exponent, data->shape_squircle_exponent);
-		gs_effect_set_float(data->param_polygon_feather_amount, data->feather_amount);
-		gs_effect_set_float(data->param_polygon_radius, data->radius);
-		gs_effect_set_float(data->param_polygon_num_sides, data->num_sides);
-		if (data->shape_relative) {
-			gs_effect_set_vec2(data->param_polygon_global_position, &data->global_position);
-		} else {
-			gs_effect_set_vec2(data->param_polygon_global_position, &data->mask_center);
-		}
-		gs_effect_set_float(data->param_polygon_global_scale, data->shape_relative ? scale_factor : 1.0f);
-
-		const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
-		gs_effect_set_float(data->param_polygon_min_brightness, min_brightness);
-
-		const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness : 0.0f;
-		gs_effect_set_float(data->param_polygon_max_brightness, max_brightness);
-
-		const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-		gs_effect_set_float(data->param_polygon_min_contrast, min_contrast);
-
-		const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-		gs_effect_set_float(data->param_polygon_max_contrast, max_contrast);
-
-		const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation : 1.0f;
-		gs_effect_set_float(data->param_polygon_min_saturation, min_saturation);
-
-		const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation : 1.0f;
-		gs_effect_set_float(data->param_polygon_max_saturation, max_saturation);
-
-		const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-		gs_effect_set_float(data->param_polygon_min_hue_shift, min_hue_shift);
-
-		const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-		gs_effect_set_float(data->param_polygon_max_hue_shift, max_hue_shift);
-
-		struct vec2 uv_size;
-		uv_size.x = (float)base->width;
-		uv_size.y = (float)base->height;
-		gs_effect_set_vec2(data->param_polygon_uv_size, &uv_size);
-
-		gs_blend_state_push();
-		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		obs_source_process_filter_tech_end(base->context, data->effect_polygon_mask, 0, 0, technique);
-		gs_blend_state_pop();
-	}
-}
-
-static void render_star_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
-{
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
-		obs_source_skip_video_filter(base->context);
-	}
-	const char *technique = base->mask_effect == MASK_EFFECT_ALPHA && !data->frame_check  ? "Alpha"
-				: base->mask_effect == MASK_EFFECT_ALPHA && data->frame_check ? "AlphaFrameCheck"
-											      : "Adjustments";
-	const enum gs_color_format format = gs_get_format_from_space(source_space);
-	if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-							     OBS_NO_DIRECT_RENDERING)) {
-
-		float scale_factor = data->global_scale / 100.0f;
-
-		gs_effect_set_float(data->param_star_invert, data->invert_mask ? 1.0f : 0.0f);
-		gs_effect_set_float(data->param_star_zoom, data->zoom / 100.0f);
-		gs_effect_set_vec2(data->param_star_mask_position, &data->mask_center);
-		gs_effect_set_float(data->param_star_sin_rot, (float)sin(data->rotation));
-		gs_effect_set_float(data->param_star_cos_rot, (float)cos(data->rotation));
-		gs_effect_set_float(data->param_star_alpha_zero, data->frame_check ? 0.3f : 0.0f);
-		gs_effect_set_float(data->param_star_corner_radius, data->star_corner_radius);
-		gs_effect_set_float(data->param_star_corner_style, data->shape_corner_style);
-		gs_effect_set_float(data->param_star_squircle_exponent, data->shape_squircle_exponent);
-		gs_effect_set_float(data->param_star_an, data->an);
-		gs_effect_set_float(data->param_star_en, data->en);
-		gs_effect_set_vec2(data->param_star_acs, &data->acs);
-		gs_effect_set_vec2(data->param_star_ecs, &data->ecs);
-		gs_effect_set_float(data->param_star_feather_amount, data->feather_amount);
-		gs_effect_set_float(data->param_star_radius, data->star_outer_radius);
-		if (data->shape_relative) {
-			gs_effect_set_vec2(data->param_star_global_position, &data->global_position);
-		} else {
-			gs_effect_set_vec2(data->param_star_global_position, &data->mask_center);
-		}
-		gs_effect_set_float(data->param_star_global_scale, data->shape_relative ? scale_factor : 1.0f);
-
-		const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
-		gs_effect_set_float(data->param_star_min_brightness, min_brightness);
-		const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness : 0.0f;
-		gs_effect_set_float(data->param_star_max_brightness, max_brightness);
-
-		const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-		gs_effect_set_float(data->param_star_min_contrast, min_contrast);
-		const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-		gs_effect_set_float(data->param_star_max_contrast, max_contrast);
-
-		const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation : 1.0f;
-		gs_effect_set_float(data->param_star_min_saturation, min_saturation);
-		const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation : 1.0f;
-		gs_effect_set_float(data->param_star_max_saturation, max_saturation);
-
-		const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-		gs_effect_set_float(data->param_star_min_hue_shift, min_hue_shift);
-		const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-		gs_effect_set_float(data->param_star_max_hue_shift, max_hue_shift);
-
-		struct vec2 uv_size;
-		uv_size.x = (float)base->width;
-		uv_size.y = (float)base->height;
-		gs_effect_set_vec2(data->param_star_uv_size, &uv_size);
-
-		gs_blend_state_push();
-		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		obs_source_process_filter_tech_end(base->context, data->effect_star_mask, 0, 0, technique);
-		gs_blend_state_pop();
-	}
-}
-
-static void render_circle_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
-{
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
-		obs_source_skip_video_filter(base->context);
-	}
-	const char *technique = base->mask_effect == MASK_EFFECT_ALPHA && !data->frame_check  ? "Alpha"
-				: base->mask_effect == MASK_EFFECT_ALPHA && data->frame_check ? "AlphaFrameCheck"
-											      : "Adjustments";
-	const enum gs_color_format format = gs_get_format_from_space(source_space);
-	if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-							     OBS_NO_DIRECT_RENDERING)) {
-
-		float scale_factor = data->global_scale / 100.0f;
-
-		gs_effect_set_float(data->param_circle_invert, data->invert_mask ? 1.0f : 0.0f);
-		gs_effect_set_float(data->param_circle_zoom, data->zoom / 100.0f);
-		gs_effect_set_float(data->param_circle_alpha_zero, data->frame_check ? 0.3f : 0.0f);
-		gs_effect_set_vec2(data->param_circle_mask_position, &data->mask_center);
-		if (data->shape_relative) {
-			gs_effect_set_vec2(data->param_circle_global_position, &data->global_position);
-		} else {
-			gs_effect_set_vec2(data->param_circle_global_position, &data->mask_center);
-		}
-		gs_effect_set_float(data->param_circle_global_scale, data->shape_relative ? scale_factor : 1.0f);
-		gs_effect_set_float(data->param_circle_radius, data->radius);
-		gs_effect_set_float(data->param_circle_zoom, data->zoom / 100.0f);
-		gs_effect_set_float(data->param_circle_feather_amount, data->feather_amount);
-
-		const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
-		gs_effect_set_float(data->param_circle_min_brightness, min_brightness);
-		const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness : 0.0f;
-		gs_effect_set_float(data->param_circle_max_brightness, max_brightness);
-
-		const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-		gs_effect_set_float(data->param_circle_min_contrast, min_contrast);
-		const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-		gs_effect_set_float(data->param_circle_max_contrast, max_contrast);
-
-		const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation : 1.0f;
-		gs_effect_set_float(data->param_circle_min_saturation, min_saturation);
-		const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation : 1.0f;
-		gs_effect_set_float(data->param_circle_max_saturation, max_saturation);
-
-		const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-		gs_effect_set_float(data->param_circle_min_hue_shift, min_hue_shift);
-		const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-		gs_effect_set_float(data->param_circle_max_hue_shift, max_hue_shift);
-
-		struct vec2 uv_size;
-		uv_size.x = (float)base->width;
-		uv_size.y = (float)base->height;
-		gs_effect_set_vec2(data->param_circle_uv_size, &uv_size);
-
-		gs_blend_state_push();
-		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		obs_source_process_filter_tech_end(base->context, data->effect_circle_mask, 0, 0, technique);
-		gs_blend_state_pop();
-	}
-}
-
-static void render_heart_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
-{
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
-		obs_source_skip_video_filter(base->context);
-	}
-	const char *technique = base->mask_effect == MASK_EFFECT_ALPHA && !data->frame_check  ? "Alpha"
-				: base->mask_effect == MASK_EFFECT_ALPHA && data->frame_check ? "AlphaFrameCheck"
-											      : "Adjustments";
-	const enum gs_color_format format = gs_get_format_from_space(source_space);
-	if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-							     OBS_NO_DIRECT_RENDERING)) {
-
-		float scale_factor = data->global_scale / 100.0f;
-
-		gs_effect_set_float(data->param_heart_invert, data->invert_mask ? 1.0f : 0.0f);
-		gs_effect_set_float(data->param_heart_zoom, data->zoom / 100.0f);
-		gs_effect_set_float(data->param_heart_alpha_zero, data->frame_check ? 0.3f : 0.0f);
-		gs_effect_set_vec2(data->param_heart_mask_position, &data->mask_center);
-		if (data->shape_relative) {
-			gs_effect_set_vec2(data->param_heart_global_position, &data->global_position);
-		} else {
-			gs_effect_set_vec2(data->param_heart_global_position, &data->mask_center);
-		}
-		gs_effect_set_float(data->param_heart_global_scale, data->shape_relative ? scale_factor : 1.0f);
-		gs_effect_set_float(data->param_heart_size, data->heart_size);
-		gs_effect_set_float(data->param_heart_zoom, data->zoom / 100.0f);
-		gs_effect_set_float(data->param_heart_sin_rot, (float)sin(data->rotation));
-		gs_effect_set_float(data->param_heart_cos_rot, (float)cos(data->rotation));
-		gs_effect_set_float(data->param_heart_corner_radius, data->star_corner_radius);
-		gs_effect_set_float(data->param_heart_corner_style, data->shape_corner_style);
-		gs_effect_set_float(data->param_heart_squircle_exponent, data->shape_squircle_exponent);
-		gs_effect_set_float(data->param_heart_feather_amount, data->feather_amount);
-
-		const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
-		gs_effect_set_float(data->param_heart_min_brightness, min_brightness);
-		const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness : 0.0f;
-		gs_effect_set_float(data->param_heart_max_brightness, max_brightness);
-
-		const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-		gs_effect_set_float(data->param_heart_min_contrast, min_contrast);
-		const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-		gs_effect_set_float(data->param_heart_max_contrast, max_contrast);
-
-		const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation : 1.0f;
-		gs_effect_set_float(data->param_heart_min_saturation, min_saturation);
-		const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation : 1.0f;
-		gs_effect_set_float(data->param_heart_max_saturation, max_saturation);
-
-		const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-		gs_effect_set_float(data->param_heart_min_hue_shift, min_hue_shift);
-		const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-		gs_effect_set_float(data->param_heart_max_hue_shift, max_hue_shift);
-
-		struct vec2 uv_size;
-		uv_size.x = (float)base->width;
-		uv_size.y = (float)base->height;
-		gs_effect_set_vec2(data->param_heart_uv_size, &uv_size);
-
-		gs_blend_state_push();
-		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		obs_source_process_filter_tech_end(base->context, data->effect_heart_mask, 0, 0, technique);
-		gs_blend_state_pop();
-	}
-}
-
-static void render_ellipse_mask(mask_shape_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
-{
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
-		obs_source_skip_video_filter(base->context);
-	}
-	const char *technique = base->mask_effect == MASK_EFFECT_ALPHA && !data->frame_check  ? "Alpha"
-				: base->mask_effect == MASK_EFFECT_ALPHA && data->frame_check ? "AlphaFrameCheck"
-											      : "Adjustments";
-	const enum gs_color_format format = gs_get_format_from_space(source_space);
-	if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-							     OBS_NO_DIRECT_RENDERING)) {
-
-		float scale_factor = data->global_scale / 100.0f;
-
-		gs_effect_set_float(data->param_ellipse_invert, data->invert_mask ? 1.0f : 0.0f);
-		gs_effect_set_float(data->param_ellipse_zoom, data->zoom / 100.0f);
-		gs_effect_set_vec2(data->param_ellipse_mask_position, &data->mask_center);
-		if (data->shape_relative) {
-			gs_effect_set_vec2(data->param_ellipse_global_position, &data->global_position);
-		} else {
-			gs_effect_set_vec2(data->param_ellipse_global_position, &data->mask_center);
-		}
-		gs_effect_set_float(data->param_ellipse_global_scale, data->shape_relative ? scale_factor : 1.0f);
-		gs_effect_set_float(data->param_ellipse_sin_rot, (float)sin(data->rotation));
-		gs_effect_set_float(data->param_ellipse_cos_rot, (float)cos(data->rotation));
-		gs_effect_set_float(data->param_ellipse_alpha_zero, data->frame_check ? 0.3f : 0.0f);
-		gs_effect_set_vec2(data->param_ellipse_ellipse, &data->ellipse);
-		gs_effect_set_float(data->param_ellipse_zoom, data->zoom / 100.0f);
-		gs_effect_set_float(data->param_ellipse_feather_amount, data->feather_amount);
-
-		const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
-		gs_effect_set_float(data->param_ellipse_min_brightness, min_brightness);
-		const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness : 0.0f;
-		gs_effect_set_float(data->param_ellipse_max_brightness, max_brightness);
-
-		const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-		gs_effect_set_float(data->param_ellipse_min_contrast, min_contrast);
-		const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-		gs_effect_set_float(data->param_ellipse_max_contrast, max_contrast);
-
-		const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation : 1.0f;
-		gs_effect_set_float(data->param_ellipse_min_saturation, min_saturation);
-		const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation : 1.0f;
-		gs_effect_set_float(data->param_ellipse_max_saturation, max_saturation);
-
-		const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-		gs_effect_set_float(data->param_ellipse_min_hue_shift, min_hue_shift);
-		const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-		gs_effect_set_float(data->param_ellipse_max_hue_shift, max_hue_shift);
-
-		struct vec2 uv_size;
-		uv_size.x = (float)base->width;
-		uv_size.y = (float)base->height;
-		gs_effect_set_vec2(data->param_ellipse_uv_size, &uv_size);
-
-		gs_blend_state_push();
-		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		obs_source_process_filter_tech_end(base->context, data->effect_ellipse_mask, 0, 0, technique);
-		gs_blend_state_pop();
-	}
-}
-
-static void render_superfunction_mask(mask_shape_data_t *data, base_filter_data_t *base,
-				      color_adjustments_data_t *color_adj)
-{
-	obs_source_t *target = obs_filter_get_target(base->context);
-	uint32_t width = obs_source_get_base_width(target);
-	uint32_t height = obs_source_get_base_height(target);
-	base->width = width;
-	base->height = height;
-
-	if (data->fWidth < 1.e-6f || data->fHeight < 1.e-6f) {
+	if (type == SHAPE_SUPERFORMULA && (data->fWidth < 1.e-6f || data->fHeight < 1.e-6f)) {
+		obs_source_t *target = obs_filter_get_target(base->context);
 		obs_data_t *settings = obs_source_get_settings(base->context);
-		data->fWidth = (float)width;
-		data->fHeight = (float)height;
+		data->fWidth = (float)obs_source_get_base_width(target);
+		data->fHeight = (float)obs_source_get_base_height(target);
 		update_super_formula(data, settings);
 		obs_data_release(settings);
 	}
 
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
+	// Round the corners the scene item's crop / Crop to Bounding Box leaves visible; far off when uncropped.
+	// Read before the filter starts rendering, while the item's render transform is still current.
+	struct vec4 item_crop;
+	if (type == SHAPE_RECTANGLE && (base->mask_effect != MASK_EFFECT_ALPHA ||
+					!mask_get_item_crop(obs_filter_get_parent(base->context), &item_crop)))
+		vec4_set(&item_crop, -1.e5f, -1.e5f, -1.e5f, -1.e5f);
 
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-	if (source_space == GS_CS_709_EXTENDED) {
-		obs_source_skip_video_filter(base->context);
+	if (!mask_filter_begin(base)) {
+		return;
 	}
-	const char *technique = base->mask_effect == MASK_EFFECT_ALPHA && !data->frame_check  ? "Alpha"
-				: base->mask_effect == MASK_EFFECT_ALPHA && data->frame_check ? "AlphaFrameCheck"
-											      : "Adjustments";
-	const enum gs_color_format format = gs_get_format_from_space(source_space);
-	if (obs_source_process_filter_begin_with_color_space(base->context, format, source_space,
-							     OBS_NO_DIRECT_RENDERING)) {
 
-		float scale_factor = data->global_scale / 100.0f;
+	const struct shape_effect *se = &data->effects[type];
+	const char *technique = base->mask_effect != MASK_EFFECT_ALPHA ? "Adjustments"
+				: data->frame_check                    ? "AlphaFrameCheck"
+								       : "Alpha";
 
-		gs_effect_set_float(data->param_super_invert, data->invert_mask ? 1.0f : 0.0f);
-		gs_effect_set_float(data->param_super_zoom, data->zoom / 100.0f);
-		gs_effect_set_vec2(data->param_super_mask_position, &data->mask_center);
-		if (data->shape_relative) {
-			gs_effect_set_vec2(data->param_super_global_position, &data->global_position);
-		} else {
-			gs_effect_set_vec2(data->param_super_global_position, &data->mask_center);
+	set_float(se->invert, data->invert_mask ? 1.0f : 0.0f);
+	if (type == SHAPE_RECTANGLE && f != 0.0f) {
+		set_rectangle_transition_params(se, data, data_to, base, f);
+		color_adjustments_set_params(&se->adj, color_adj, color_adj_to, f);
+	} else {
+		set_float(se->zoom, data->zoom / 100.0f);
+		set_vec2(se->mask_position, &data->mask_center);
+		set_vec2(se->global_position, data->shape_relative ? &data->global_position : &data->mask_center);
+		set_float(se->global_scale, data->shape_relative ? data->global_scale / 100.0f : 1.0f);
+		set_float(se->sin_rot, (float)sin(data->rotation));
+		set_float(se->cos_rot, (float)cos(data->rotation));
+		set_float(se->alpha_zero, data->frame_check ? 0.3f : 0.0f);
+		set_float(se->feather_amount, data->feather_amount);
+		color_adjustments_set_params(&se->adj, color_adj, NULL, 0.0f);
+	}
+
+	switch (type) {
+	case SHAPE_RECTANGLE: {
+		if (f == 0.0f) {
+			gs_effect_set_float(se->width, data->rectangle_width);
+			gs_effect_set_float(se->height, data->rectangle_height);
+			gs_effect_set_float(se->feather_shift, data->feather_shift);
+			gs_effect_set_vec4(se->corner_radius, &data->rectangle_corner_radius);
+			gs_effect_set_vec4(se->corner_style, &data->rectangle_corner_style);
+			gs_effect_set_float(se->squircle_exponent, data->rectangle_squircle_exponent);
 		}
-		gs_effect_set_float(data->param_super_global_scale, data->shape_relative ? scale_factor : 1.0f);
-		gs_effect_set_float(data->param_super_sin_theta, (float)sin(data->rotation));
-		gs_effect_set_float(data->param_super_cos_theta, (float)cos(data->rotation));
-		gs_effect_set_float(data->param_super_alpha_zero, data->frame_check ? 0.3f : 0.0f);
-		gs_effect_set_float(data->param_super_zoom, data->zoom / 100.0f);
-
-		gs_effect_set_float(data->param_super_a, data->a);
-		gs_effect_set_float(data->param_super_b, data->b);
-		gs_effect_set_float(data->param_super_m, data->m);
-		gs_effect_set_float(data->param_super_n1, data->n1);
-		gs_effect_set_float(data->param_super_n2, data->n2);
-		gs_effect_set_float(data->param_super_n3, data->n3);
-		gs_effect_set_float(data->param_super_min_r, data->min_r);
-
-		const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
-		gs_effect_set_float(data->param_super_min_brightness, min_brightness);
-		const float max_brightness = color_adj->adj_brightness ? color_adj->max_brightness : 0.0f;
-		gs_effect_set_float(data->param_super_max_brightness, max_brightness);
-
-		const float min_contrast = color_adj->adj_contrast ? color_adj->min_contrast : 0.0f;
-		gs_effect_set_float(data->param_super_min_contrast, min_contrast);
-		const float max_contrast = color_adj->adj_contrast ? color_adj->max_contrast : 0.0f;
-		gs_effect_set_float(data->param_super_max_contrast, max_contrast);
-
-		const float min_saturation = color_adj->adj_saturation ? color_adj->min_saturation : 1.0f;
-		gs_effect_set_float(data->param_super_min_saturation, min_saturation);
-		const float max_saturation = color_adj->adj_saturation ? color_adj->max_saturation : 1.0f;
-		gs_effect_set_float(data->param_super_max_saturation, max_saturation);
-
-		const float min_hue_shift = color_adj->adj_hue_shift ? color_adj->min_hue_shift : 0.0f;
-		gs_effect_set_float(data->param_super_min_hue_shift, min_hue_shift);
-		const float max_hue_shift = color_adj->adj_hue_shift ? color_adj->max_hue_shift : 1.0f;
-		gs_effect_set_float(data->param_super_max_hue_shift, max_hue_shift);
-
-		struct vec2 uv_size;
-		uv_size.x = (float)base->width;
-		uv_size.y = (float)base->height;
-		gs_effect_set_vec2(data->param_super_uv_size, &uv_size);
-
-		gs_blend_state_push();
-		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-		obs_source_process_filter_tech_end(base->context, data->effect_super_mask, 0, 0, technique);
-		gs_blend_state_pop();
+		gs_effect_set_vec4(se->item_crop, &item_crop);
+		const float min_side = (float)fmin((double)base->width, (double)base->height);
+		struct vec2 box_ar = {.x = (float)base->width / min_side, .y = (float)base->height / min_side};
+		gs_effect_set_vec2(se->aspect_ratio, &box_ar);
+		gs_effect_set_float(se->aa_scale, 5.0f / (float)base->height);
+		break;
 	}
-}
-
-static void load_shape_effect_files(mask_shape_data_t *data)
-{
-	load_rectangle_mask_effect(data);
-	load_circle_mask_effect(data);
-	load_polygon_mask_effect(data);
-	load_ellipse_mask_effect(data);
-	load_star_mask_effect(data);
-	load_heart_mask_effect(data);
-	load_super_mask_effect(data);
-}
-
-static void load_rectangle_mask_effect(mask_shape_data_t *data)
-{
-	const char *effect_file_path = "/shaders/masks/rectangular-mask.effect";
-
-	data->effect_rectangle_mask = mask_load_shader_effect(data->effect_rectangle_mask, effect_file_path);
-	if (data->effect_rectangle_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_rectangle_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_rectangle_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "image") == 0) {
-				data->param_rectangle_image = param;
-			} else if (strcmp(info.name, "uv_size") == 0) {
-				data->param_rectangle_uv_size = param;
-			} else if (strcmp(info.name, "mask_position") == 0) {
-				data->param_rectangle_mask_position = param;
-			} else if (strcmp(info.name, "width") == 0) {
-				data->param_rectangle_width = param;
-			} else if (strcmp(info.name, "height") == 0) {
-				data->param_rectangle_height = param;
-			} else if (strcmp(info.name, "sin_theta") == 0) {
-				data->param_rectangle_sin_theta = param;
-			} else if (strcmp(info.name, "cos_theta") == 0) {
-				data->param_rectangle_cos_theta = param;
-			} else if (strcmp(info.name, "alpha_zero") == 0) {
-				data->param_rectangle_alpha_zero = param;
-			} else if (strcmp(info.name, "feather_amount") == 0) {
-				data->param_rectangle_feather_amount = param;
-			} else if (strcmp(info.name, "feather_shift") == 0) {
-				data->param_rectangle_feather_shift = param;
-			} else if (strcmp(info.name, "global_position") == 0) {
-				data->param_global_position = param;
-			} else if (strcmp(info.name, "global_scale") == 0) {
-				data->param_global_scale = param;
-			} else if (strcmp(info.name, "corner_radius") == 0) {
-				data->param_corner_radius = param;
-			} else if (strcmp(info.name, "item_crop") == 0) {
-				data->param_rectangle_item_crop = param;
-			} else if (strcmp(info.name, "corner_style") == 0) {
-				data->param_rectangle_corner_style = param;
-			} else if (strcmp(info.name, "squircle_exponent") == 0) {
-				data->param_rectangle_squircle_exponent = param;
-			} else if (strcmp(info.name, "aspect_ratio") == 0) {
-				data->param_rect_aspect_ratio = param;
-			} else if (strcmp(info.name, "aa_scale") == 0) {
-				data->param_rectangle_aa_scale = param;
-			} else if (strcmp(info.name, "zoom") == 0) {
-				data->param_rectangle_zoom = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_rectangle_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_rectangle_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_rectangle_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_rectangle_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_rectangle_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_rectangle_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_rectangle_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_rectangle_max_hue_shift = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_rectangle_invert = param;
-			}
-		}
+	case SHAPE_CIRCLE:
+		set_float(se->radius, radius);
+		break;
+	case SHAPE_ELLIPSE:
+		set_vec2(se->ellipse, &data->ellipse);
+		break;
+	case SHAPE_POLYGON:
+		set_float(se->theta, data->theta);
+		set_float(se->theta_2, 2.0f * data->theta);
+		set_vec2(se->theta_s, &data->theta_s);
+		set_float(se->corner_radius, data->shape_corner_radius);
+		set_float(se->corner_style, data->shape_corner_style);
+		set_float(se->squircle_exponent, data->shape_squircle_exponent);
+		set_float(se->radius, data->radius);
+		set_float(se->num_sides, data->num_sides);
+		break;
+	case SHAPE_STAR:
+		set_float(se->corner_radius, data->star_corner_radius);
+		set_float(se->corner_style, data->shape_corner_style);
+		set_float(se->squircle_exponent, data->shape_squircle_exponent);
+		set_float(se->an, data->an);
+		set_float(se->en, data->en);
+		set_vec2(se->acs, &data->acs);
+		set_vec2(se->ecs, &data->ecs);
+		set_float(se->radius, data->star_outer_radius);
+		break;
+	case SHAPE_HEART:
+		set_float(se->size, data->heart_size);
+		set_float(se->corner_radius, data->star_corner_radius);
+		set_float(se->corner_style, data->shape_corner_style);
+		set_float(se->squircle_exponent, data->shape_squircle_exponent);
+		break;
+	case SHAPE_SUPERFORMULA:
+		set_float(se->a, data->a);
+		set_float(se->b, data->b);
+		set_float(se->m, data->m);
+		set_float(se->n1, data->n1);
+		set_float(se->n2, data->n2);
+		set_float(se->n3, data->n3);
+		set_float(se->min_r, data->min_r);
+		break;
 	}
-}
+	mask_set_uv_size(se->uv_size, base);
 
-static void load_circle_mask_effect(mask_shape_data_t *data)
-{
-	const char *effect_file_path = "/shaders/masks/circle-mask.effect";
-
-	data->effect_circle_mask = mask_load_shader_effect(data->effect_circle_mask, effect_file_path);
-	if (data->effect_circle_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_circle_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_circle_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "image") == 0) {
-				data->param_circle_image = param;
-			} else if (strcmp(info.name, "mask_position") == 0) {
-				data->param_circle_mask_position = param;
-			} else if (strcmp(info.name, "uv_size") == 0) {
-				data->param_circle_uv_size = param;
-			} else if (strcmp(info.name, "global_position") == 0) {
-				data->param_circle_global_position = param;
-			} else if (strcmp(info.name, "global_scale") == 0) {
-				data->param_circle_global_scale = param;
-			} else if (strcmp(info.name, "radius") == 0) {
-				data->param_circle_radius = param;
-			} else if (strcmp(info.name, "zoom") == 0) {
-				data->param_circle_zoom = param;
-			} else if (strcmp(info.name, "alpha_zero") == 0) {
-				data->param_circle_alpha_zero = param;
-			} else if (strcmp(info.name, "feather_amount") == 0) {
-				data->param_circle_feather_amount = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_circle_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_circle_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_circle_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_circle_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_circle_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_circle_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_circle_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_circle_max_hue_shift = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_circle_invert = param;
-			}
-		}
-	}
-}
-
-static void load_ellipse_mask_effect(mask_shape_data_t *data)
-{
-	const char *effect_file_path = "/shaders/masks/ellipse-mask.effect";
-
-	data->effect_ellipse_mask = mask_load_shader_effect(data->effect_ellipse_mask, effect_file_path);
-	if (data->effect_ellipse_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_ellipse_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_ellipse_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "image") == 0) {
-				data->param_ellipse_image = param;
-			} else if (strcmp(info.name, "mask_position") == 0) {
-				data->param_ellipse_mask_position = param;
-			} else if (strcmp(info.name, "uv_size") == 0) {
-				data->param_ellipse_uv_size = param;
-			} else if (strcmp(info.name, "global_position") == 0) {
-				data->param_ellipse_global_position = param;
-			} else if (strcmp(info.name, "global_scale") == 0) {
-				data->param_ellipse_global_scale = param;
-			} else if (strcmp(info.name, "sin_rot") == 0) {
-				data->param_ellipse_sin_rot = param;
-			} else if (strcmp(info.name, "cos_rot") == 0) {
-				data->param_ellipse_cos_rot = param;
-			} else if (strcmp(info.name, "ellipse") == 0) {
-				data->param_ellipse_ellipse = param;
-			} else if (strcmp(info.name, "zoom") == 0) {
-				data->param_ellipse_zoom = param;
-			} else if (strcmp(info.name, "alpha_zero") == 0) {
-				data->param_ellipse_alpha_zero = param;
-			} else if (strcmp(info.name, "feather_amount") == 0) {
-				data->param_ellipse_feather_amount = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_ellipse_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_ellipse_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_ellipse_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_ellipse_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_ellipse_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_ellipse_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_ellipse_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_ellipse_max_hue_shift = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_ellipse_invert = param;
-			}
-		}
-	}
-}
-
-static void load_star_mask_effect(mask_shape_data_t *data)
-{
-	const char *effect_file_path = "/shaders/masks/star-mask.effect";
-
-	data->effect_star_mask = mask_load_shader_effect(data->effect_star_mask, effect_file_path);
-	if (data->effect_star_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_star_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_star_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "image") == 0) {
-				data->param_star_image = param;
-			} else if (strcmp(info.name, "mask_position") == 0) {
-				data->param_star_mask_position = param;
-			} else if (strcmp(info.name, "uv_size") == 0) {
-				data->param_star_uv_size = param;
-			} else if (strcmp(info.name, "global_position") == 0) {
-				data->param_star_global_position = param;
-			} else if (strcmp(info.name, "global_scale") == 0) {
-				data->param_star_global_scale = param;
-			} else if (strcmp(info.name, "sin_rot") == 0) {
-				data->param_star_sin_rot = param;
-			} else if (strcmp(info.name, "cos_rot") == 0) {
-				data->param_star_cos_rot = param;
-			} else if (strcmp(info.name, "radius") == 0) {
-				data->param_star_radius = param;
-			} else if (strcmp(info.name, "corner_radius") == 0) {
-				data->param_star_corner_radius = param;
-			} else if (strcmp(info.name, "corner_style") == 0) {
-				data->param_star_corner_style = param;
-			} else if (strcmp(info.name, "squircle_exponent") == 0) {
-				data->param_star_squircle_exponent = param;
-			} else if (strcmp(info.name, "an") == 0) {
-				data->param_star_an = param;
-			} else if (strcmp(info.name, "en") == 0) {
-				data->param_star_en = param;
-			} else if (strcmp(info.name, "acs") == 0) {
-				data->param_star_acs = param;
-			} else if (strcmp(info.name, "ecs") == 0) {
-				data->param_star_ecs = param;
-			} else if (strcmp(info.name, "zoom") == 0) {
-				data->param_star_zoom = param;
-			} else if (strcmp(info.name, "alpha_zero") == 0) {
-				data->param_star_alpha_zero = param;
-			} else if (strcmp(info.name, "feather_amount") == 0) {
-				data->param_star_feather_amount = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_star_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_star_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_star_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_star_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_star_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_star_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_star_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_star_max_hue_shift = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_star_invert = param;
-			}
-		}
-	}
-}
-
-static void load_polygon_mask_effect(mask_shape_data_t *data)
-{
-	const char *effect_file_path = "/shaders/masks/polygon-mask.effect";
-
-	data->effect_polygon_mask = mask_load_shader_effect(data->effect_polygon_mask, effect_file_path);
-	if (data->effect_polygon_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_polygon_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_polygon_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "image") == 0) {
-				data->param_polygon_image = param;
-			} else if (strcmp(info.name, "uv_size") == 0) {
-				data->param_polygon_uv_size = param;
-			} else if (strcmp(info.name, "radius") == 0) {
-				data->param_polygon_radius = param;
-			} else if (strcmp(info.name, "num_sides") == 0) {
-				data->param_polygon_num_sides = param;
-			} else if (strcmp(info.name, "mask_position") == 0) {
-				data->param_polygon_mask_position = param;
-			} else if (strcmp(info.name, "global_position") == 0) {
-				data->param_polygon_global_position = param;
-			} else if (strcmp(info.name, "global_scale") == 0) {
-				data->param_polygon_global_scale = param;
-			} else if (strcmp(info.name, "zoom") == 0) {
-				data->param_polygon_zoom = param;
-			} else if (strcmp(info.name, "sin_rot") == 0) {
-				data->param_polygon_sin_rot = param;
-			} else if (strcmp(info.name, "cos_rot") == 0) {
-				data->param_polygon_cos_rot = param;
-			} else if (strcmp(info.name, "alpha_zero") == 0) {
-				data->param_polygon_alpha_zero = param;
-			} else if (strcmp(info.name, "theta") == 0) {
-				data->param_polygon_theta = param;
-			} else if (strcmp(info.name, "theta_2") == 0) {
-				data->param_polygon_theta_2 = param;
-			} else if (strcmp(info.name, "theta_s") == 0) {
-				data->param_polygon_theta_s = param;
-			} else if (strcmp(info.name, "corner_radius") == 0) {
-				data->param_polygon_corner_radius = param;
-			} else if (strcmp(info.name, "corner_style") == 0) {
-				data->param_polygon_corner_style = param;
-			} else if (strcmp(info.name, "squircle_exponent") == 0) {
-				data->param_polygon_squircle_exponent = param;
-			} else if (strcmp(info.name, "feather_amount") == 0) {
-				data->param_polygon_feather_amount = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_polygon_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_polygon_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_polygon_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_polygon_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_polygon_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_polygon_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_polygon_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_polygon_max_hue_shift = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_polygon_invert = param;
-			}
-		}
-	}
-}
-
-static void load_heart_mask_effect(mask_shape_data_t *data)
-{
-	const char *effect_file_path = "/shaders/masks/heart-mask.effect";
-
-	data->effect_heart_mask = mask_load_shader_effect(data->effect_heart_mask, effect_file_path);
-	if (data->effect_heart_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_heart_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_heart_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "image") == 0) {
-				data->param_heart_image = param;
-			} else if (strcmp(info.name, "mask_position") == 0) {
-				data->param_heart_mask_position = param;
-			} else if (strcmp(info.name, "uv_size") == 0) {
-				data->param_heart_uv_size = param;
-			} else if (strcmp(info.name, "global_position") == 0) {
-				data->param_heart_global_position = param;
-			} else if (strcmp(info.name, "global_scale") == 0) {
-				data->param_heart_global_scale = param;
-			} else if (strcmp(info.name, "size") == 0) {
-				data->param_heart_size = param;
-			} else if (strcmp(info.name, "sin_rot") == 0) {
-				data->param_heart_sin_rot = param;
-			} else if (strcmp(info.name, "cos_rot") == 0) {
-				data->param_heart_cos_rot = param;
-			} else if (strcmp(info.name, "corner_radius") == 0) {
-				data->param_heart_corner_radius = param;
-			} else if (strcmp(info.name, "corner_style") == 0) {
-				data->param_heart_corner_style = param;
-			} else if (strcmp(info.name, "squircle_exponent") == 0) {
-				data->param_heart_squircle_exponent = param;
-			} else if (strcmp(info.name, "zoom") == 0) {
-				data->param_heart_zoom = param;
-			} else if (strcmp(info.name, "alpha_zero") == 0) {
-				data->param_heart_alpha_zero = param;
-			} else if (strcmp(info.name, "feather_amount") == 0) {
-				data->param_heart_feather_amount = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_heart_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_heart_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_heart_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_heart_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_heart_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_heart_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_heart_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_heart_max_hue_shift = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_heart_invert = param;
-			}
-		}
-	}
-}
-
-static void load_super_mask_effect(mask_shape_data_t *data)
-{
-	const char *effect_file_path = "/shaders/masks/superformula-mask.effect";
-
-	data->effect_super_mask = mask_load_shader_effect(data->effect_super_mask, effect_file_path);
-	if (data->effect_super_mask) {
-		size_t effect_count = gs_effect_get_num_params(data->effect_super_mask);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(data->effect_super_mask, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "uv_size") == 0) {
-				data->param_super_uv_size = param;
-			} else if (strcmp(info.name, "mask_position") == 0) {
-				data->param_super_mask_position = param;
-			} else if (strcmp(info.name, "m") == 0) {
-				data->param_super_m = param;
-			} else if (strcmp(info.name, "n1") == 0) {
-				data->param_super_n1 = param;
-			} else if (strcmp(info.name, "n2") == 0) {
-				data->param_super_n2 = param;
-			} else if (strcmp(info.name, "n3") == 0) {
-				data->param_super_n3 = param;
-			} else if (strcmp(info.name, "a") == 0) {
-				data->param_super_a = param;
-			} else if (strcmp(info.name, "b") == 0) {
-				data->param_super_b = param;
-			} else if (strcmp(info.name, "sin_theta") == 0) {
-				data->param_super_sin_theta = param;
-			} else if (strcmp(info.name, "cos_theta") == 0) {
-				data->param_super_cos_theta = param;
-			} else if (strcmp(info.name, "alpha_zero") == 0) {
-				data->param_super_alpha_zero = param;
-			} else if (strcmp(info.name, "global_position") == 0) {
-				data->param_super_global_position = param;
-			} else if (strcmp(info.name, "global_scale") == 0) {
-				data->param_super_global_scale = param;
-			} else if (strcmp(info.name, "min_r") == 0) {
-				data->param_super_min_r = param;
-			}
-			//else if (strcmp(info.name, "aspect_ratio") == 0) {
-			//	data->param_rect_aspect_ratio = param;
-			//}
-			//else if (strcmp(info.name, "aa_scale") == 0) {
-			//	data->param_rectangle_aa_scale = param;
-			//}
-			else if (strcmp(info.name, "zoom") == 0) {
-				data->param_super_zoom = param;
-			} else if (strcmp(info.name, "min_brightness") == 0) {
-				data->param_super_min_brightness = param;
-			} else if (strcmp(info.name, "max_brightness") == 0) {
-				data->param_super_max_brightness = param;
-			} else if (strcmp(info.name, "min_contrast") == 0) {
-				data->param_super_min_contrast = param;
-			} else if (strcmp(info.name, "max_contrast") == 0) {
-				data->param_super_max_contrast = param;
-			} else if (strcmp(info.name, "min_saturation") == 0) {
-				data->param_super_min_saturation = param;
-			} else if (strcmp(info.name, "max_saturation") == 0) {
-				data->param_super_max_saturation = param;
-			} else if (strcmp(info.name, "min_hue_shift") == 0) {
-				data->param_super_min_hue_shift = param;
-			} else if (strcmp(info.name, "max_hue_shift") == 0) {
-				data->param_super_max_hue_shift = param;
-			} else if (strcmp(info.name, "invert") == 0) {
-				data->param_super_invert = param;
-			}
-		}
-	}
+	mask_filter_end(base, se->effect, technique);
 }

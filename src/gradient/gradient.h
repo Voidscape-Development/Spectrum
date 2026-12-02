@@ -29,6 +29,8 @@ extern "C" {
 #define GRADIENT_MESH_POINTS (GRADIENT_MESH_MAX * GRADIENT_MESH_MAX)
 // Free point gradients: 2 to 8 scattered color points.
 #define GRADIENT_POINTS_MAX 8
+// Number of gradient.effect parameters cached in gradient_t.
+#define GRADIENT_EFFECT_PARAMS 46
 
 enum gradient_shape {
 	GRADIENT_SHAPE_LINEAR = 1,
@@ -134,6 +136,7 @@ typedef struct gradient {
 	// Graphics resources.
 	gs_texture_t *lut_texture;
 	gs_effect_t *effect;
+	gs_eparam_t *params[GRADIENT_EFFECT_PARAMS];
 	gs_texrender_t *fill_texrender;
 	gs_vertbuffer_t *mesh_vb;
 	gs_indexbuffer_t *mesh_ib;
@@ -225,9 +228,15 @@ size_t gradient_palette_to_stops(const uint32_t *colors, size_t count, struct gr
 // point colors when the shape is a mesh or free points.
 void gradient_apply_palette(obs_data_t *settings, const char *prefix, const uint32_t *colors, size_t count);
 
+// Locale keys of the interpolation modes, indexed by mode - 1.
+extern const char *const gradient_interp_names[GRADIENT_INTERP_SRGB];
+
 // Small color helpers, shared with the editor.
 float gradient_srgb_to_linear(float v);
 float gradient_linear_to_srgb(float v);
+// Linear sRGB <-> Oklab (no clamping or gamut mapping).
+void gradient_linear_to_oklab(const float rgb[3], float lab[3]);
+void gradient_oklab_to_linear(const float lab[3], float rgb[3]);
 
 #ifdef __cplusplus
 }

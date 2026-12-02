@@ -14,22 +14,12 @@ static uint32_t long_shadow_padding(obs_data_t *settings)
 }
 
 static const struct fx_filter_def long_shadow_def = {
+	.name = "LongShadowFilter",
 	.effect_file = "shaders/fx/long-shadow.effect",
 	.gradient_prefix = LS_PREFIX,
 	.dither_key = "ls_dither",
 	.padding = long_shadow_padding,
 };
-
-static const char *long_shadow_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("LongShadowFilter");
-}
-
-static void *long_shadow_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&long_shadow_def, settings, source);
-}
 
 static void long_shadow_defaults(obs_data_t *settings)
 {
@@ -62,10 +52,8 @@ static obs_properties_t *long_shadow_properties(void *data)
 	obs_properties_t *props = obs_properties_create();
 	obs_property_t *p;
 
-	p = obs_properties_add_float_slider(props, "ls_angle", obs_module_text("LongShadow.Angle"), -180.0, 180.0, 0.1);
-	obs_property_float_set_suffix(p, "°");
-	p = obs_properties_add_float_slider(props, "ls_length", obs_module_text("LongShadow.Length"), 0.0, 1000.0, 1.0);
-	obs_property_float_set_suffix(p, "px");
+	fx_slider(props, "ls_angle", "LongShadow.Angle", -180.0, 180.0, 0.1, "°");
+	fx_slider(props, "ls_length", "LongShadow.Length", 0.0, 1000.0, 1.0, "px");
 
 	p = obs_properties_add_list(props, "ls_fill", obs_module_text("StrokeFilter.FillType"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
@@ -75,30 +63,17 @@ static obs_properties_t *long_shadow_properties(void *data)
 	obs_property_set_modified_callback(p, fill_modified);
 	obs_properties_add_color_alpha(props, "ls_color", obs_module_text("StrokeFilter.ColorFill"));
 	gradient_properties_ex(props, LS_PREFIX, fx ? &fx->gradient : NULL, GRADIENT_PROPS_MAP);
-	p = obs_properties_add_float_slider(props, "ls_shade", obs_module_text("LongShadow.Shade"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(props, "ls_fade", obs_module_text("LongShadow.Fade"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(props, "ls_threshold", obs_module_text("LongShadow.Threshold"), 0.0, 100.0,
-					    0.1);
-	obs_property_float_set_suffix(p, "%");
-	p = obs_properties_add_float_slider(props, "ls_opacity", obs_module_text("Gradient.Opacity"), 0.0, 100.0, 0.1);
-	obs_property_float_set_suffix(p, "%");
+	fx_slider(props, "ls_shade", "LongShadow.Shade", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "ls_fade", "LongShadow.Fade", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "ls_threshold", "LongShadow.Threshold", 0.0, 100.0, 0.1, "%");
+	fx_slider(props, "ls_opacity", "Gradient.Opacity", 0.0, 100.0, 0.1, "%");
 	obs_properties_add_bool(props, "ls_behind_only", obs_module_text("LongShadow.ShadowOnly"));
 	obs_properties_add_bool(props, "ls_dither", obs_module_text("Gradient.Dither"));
 	return props;
 }
 
 struct obs_source_info spectrum_long_shadow_filter = {
-	.id = "spectrum_long_shadow_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = long_shadow_name,
-	.create = long_shadow_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = fx_cb_render,
+	FX_FILTER_INFO("spectrum_long_shadow_filter", long_shadow_def),
 	.get_properties = long_shadow_properties,
 	.get_defaults = long_shadow_defaults,
 };
