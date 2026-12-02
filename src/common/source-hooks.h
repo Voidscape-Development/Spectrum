@@ -16,7 +16,7 @@ extern "C" {
 #endif
 
 void spectrum_register_source(const struct obs_source_info *info);
-// Removes the tick callback (obs_module_unload).
+// Frees the instance list if every filter is gone (obs_module_unload).
 void spectrum_hooks_shutdown(void);
 
 #ifdef __cplusplus
