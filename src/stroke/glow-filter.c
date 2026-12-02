@@ -1,7 +1,6 @@
 #include "glow-filter.h"
 #include "glow-types.h"
 #include "blur/alpha-blur.h"
-#include "blur/dual-kawase.h"
 #include "glow.h"
 
 #include <math.h>
@@ -101,7 +100,6 @@ static glow_filter_data_t *filter_create(obs_source_t *source)
 	gradient_init(&filter->gradient, source, GLOW_GRADIENT_PREFIX);
 	filter->context = source;
 	filter->input_texture_generated = false;
-	filter->alpha_blur_data = bzalloc(sizeof(alpha_blur_data_t));
 
 	filter->is_source = obs_source_get_type(filter->context) == OBS_SOURCE_TYPE_INPUT;
 
@@ -117,8 +115,6 @@ static glow_filter_data_t *filter_create(obs_source_t *source)
 	filter->param_threshold = NULL;
 
 	filter->reload = true;
-
-	alpha_blur_init(filter->alpha_blur_data);
 	return filter;
 }
 
@@ -148,7 +144,7 @@ static void glow_filter_destroy(void *data)
 		gs_texrender_destroy(filter->fill_texrender);
 	}
 
-	alpha_blur_destroy(filter->alpha_blur_data);
+	alpha_blur_destroy(&filter->blur);
 	corners_free(&filter->corners);
 
 	obs_leave_graphics();
@@ -156,7 +152,6 @@ static void glow_filter_destroy(void *data)
 	source_ref_free(&filter->input_ref);
 	source_ref_free(&filter->fill_ref);
 	gradient_free(&filter->gradient);
-	bfree(filter->alpha_blur_data);
 	bfree(filter);
 }
 
@@ -297,10 +292,10 @@ static void glow_filter_render_impl(void *data, gs_effect_t *effect)
 
 	// 3. Apply effect to texture, and render texture to video
 	if (filter->blur_type == BLUR_TYPE_TRIANGULAR) {
-		alpha_blur(filter->glow_size, filter->ignore_source_border, filter->alpha_blur_data,
-			   filter->alpha_mask_texrender, filter->alpha_blur_data->alpha_blur_output);
+		alpha_blur(filter->glow_size, filter->ignore_source_border, &filter->blur,
+			   filter->alpha_mask_texrender);
 	} else {
-		dual_kawase_blur((int)filter->glow_size, filter->ignore_source_border, filter->alpha_blur_data,
+		dual_kawase_blur((int)filter->glow_size, filter->ignore_source_border, &filter->blur,
 				 filter->alpha_mask_texrender);
 	}
 
@@ -626,8 +621,7 @@ static enum gs_color_space glow_filter_get_color_space(void *data, size_t count,
 
 static void load_effects(glow_filter_data_t *filter)
 {
-	load_1d_alpha_blur_effect(filter->alpha_blur_data);
-	stroke_load_effect_dual_kawase(filter->alpha_blur_data);
+	alpha_blur_load(&filter->blur);
 	load_glow_effect(filter);
 }
 

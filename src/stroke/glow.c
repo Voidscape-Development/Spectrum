@@ -325,7 +325,7 @@ void render_glow_filter(glow_filter_data_t *data)
 {
 	gs_effect_t *effect = data->effect_glow;
 
-	gs_texture_t *blur_mask_texture = gs_texrender_get_texture(data->alpha_blur_data->alpha_blur_output);
+	gs_texture_t *blur_mask_texture = gs_texrender_get_texture(data->blur.alpha_blur_output);
 	gs_texture_t *input_texture = gs_texrender_get_texture(data->input_texrender);
 
 	if (!effect || !input_texture || !blur_mask_texture) {

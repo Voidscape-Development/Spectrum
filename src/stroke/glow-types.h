@@ -58,7 +58,7 @@ typedef struct glow_filter_data glow_filter_data_t;
 struct glow_filter_data {
 	enum filter_type filter_type;
 	obs_source_t *context;
-	alpha_blur_data_t *alpha_blur_data;
+	alpha_blur_data_t blur;
 
 	// The source to glow (source version only), and the fill source.
 	struct source_ref input_ref;

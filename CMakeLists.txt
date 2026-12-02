@@ -77,8 +77,6 @@ target_sources(
     src/stroke/stroke-types.h
     src/stroke/blur/alpha-blur.c
     src/stroke/blur/alpha-blur.h
-    src/stroke/blur/dual-kawase.c
-    src/stroke/blur/dual-kawase.h
 )
 
 # Masks
