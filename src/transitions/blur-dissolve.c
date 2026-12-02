@@ -131,23 +131,13 @@ static void blur_render(fx_filter_t *fx, gs_effect_t *e, obs_data_t *settings, g
 static const struct tr_def blur_dissolve_def = {
 	.fx =
 		{
+			.name = "BlurDissolveTransition",
 			.effect_file = "shaders/transitions/blur-dissolve.effect",
 			.create = blur_create_hook,
 			.destroy = blur_destroy_hook,
 		},
 	.render = blur_render,
 };
-
-static const char *blur_dissolve_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("BlurDissolveTransition");
-}
-
-static void *blur_dissolve_create(obs_data_t *settings, obs_source_t *source)
-{
-	return tr_create(&blur_dissolve_def, settings, source);
-}
 
 static void blur_dissolve_defaults(obs_data_t *settings)
 {
@@ -168,16 +158,7 @@ static obs_properties_t *blur_dissolve_properties(void *data)
 }
 
 struct obs_source_info spectrum_blur_dissolve_transition = {
-	.id = "spectrum_blur_dissolve_transition",
-	.type = OBS_SOURCE_TYPE_TRANSITION,
-	.get_name = blur_dissolve_name,
-	.create = blur_dissolve_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = tr_video_render,
-	.audio_render = tr_audio_render,
+	TR_INFO("spectrum_blur_dissolve_transition", blur_dissolve_def),
 	.get_properties = blur_dissolve_properties,
 	.get_defaults = blur_dissolve_defaults,
-	.video_get_color_space = tr_video_get_color_space,
 };

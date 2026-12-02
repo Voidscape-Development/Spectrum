@@ -187,42 +187,15 @@ static void bind_settings(gs_effect_t *effect, obs_data_t *from, obs_data_t *to,
  * Lifetime
  * --------------------------------------------------------------------- */
 
-fx_filter_t *fx_filter_create(const struct fx_filter_def *def, obs_data_t *settings, obs_source_t *context)
+const char *fx_cb_name(void *type_data)
 {
-	fx_filter_t *fx = bzalloc(sizeof(fx_filter_t));
-	fx->context = context;
-	fx->def = def;
-	fx->is_filter = obs_source_get_type(context) == OBS_SOURCE_TYPE_FILTER;
-	pthread_mutex_init(&fx->mutex, NULL);
-	if (def->gradient_prefix) {
-		fx->has_gradient = true;
-		gradient_init(&fx->gradient, context, def->gradient_prefix);
-	}
-	if (def->create)
-		def->create(fx, settings);
-	fx_filter_update(fx, settings);
-	return fx;
+	const struct fx_filter_def *def = type_data;
+	return obs_module_text(def->name);
 }
 
-void fx_filter_destroy(fx_filter_t *fx)
+void fx_cb_update(void *data, obs_data_t *settings)
 {
-	if (!fx)
-		return;
-	if (fx->def->destroy)
-		fx->def->destroy(fx);
-	obs_enter_graphics();
-	if (fx->effect)
-		gs_effect_destroy(fx->effect);
-	obs_leave_graphics();
-	if (fx->has_gradient)
-		gradient_free(&fx->gradient);
-	obs_data_release(fx->snapshot);
-	pthread_mutex_destroy(&fx->mutex);
-	bfree(fx);
-}
-
-void fx_filter_update(fx_filter_t *fx, obs_data_t *settings)
-{
+	fx_filter_t *fx = data;
 	obs_data_t *snapshot = obs_data_create_from_json(obs_data_get_json_with_defaults(settings));
 	pthread_mutex_lock(&fx->mutex);
 	obs_data_t *old = fx->snapshot;
@@ -230,12 +203,40 @@ void fx_filter_update(fx_filter_t *fx, obs_data_t *settings)
 	pthread_mutex_unlock(&fx->mutex);
 	obs_data_release(old);
 
-	fx->width = (uint32_t)obs_data_get_int(settings, "width");
-	fx->height = (uint32_t)obs_data_get_int(settings, "height");
 	if (fx->has_gradient)
 		gradient_update(&fx->gradient, settings);
 	if (fx->def->update)
 		fx->def->update(fx, settings);
+}
+
+void *fx_cb_create(obs_data_t *settings, obs_source_t *context)
+{
+	const struct fx_filter_def *def = obs_source_get_type_data(context);
+	fx_filter_t *fx = bzalloc(sizeof(fx_filter_t));
+	fx->context = context;
+	fx->def = def;
+	pthread_mutex_init(&fx->mutex, NULL);
+	if (def->gradient_prefix) {
+		fx->has_gradient = true;
+		gradient_init(&fx->gradient, context, def->gradient_prefix);
+	}
+	if (def->create)
+		def->create(fx, settings);
+	fx_cb_update(fx, settings);
+	return fx;
+}
+
+void fx_cb_destroy(void *data)
+{
+	fx_filter_t *fx = data;
+	if (fx->def->destroy)
+		fx->def->destroy(fx);
+	// fx->effect was created from a file: libobs caches it and owns it.
+	if (fx->has_gradient)
+		gradient_free(&fx->gradient);
+	obs_data_release(fx->snapshot);
+	pthread_mutex_destroy(&fx->mutex);
+	bfree(fx);
 }
 
 obs_data_t *fx_filter_settings(fx_filter_t *fx)
@@ -247,8 +248,9 @@ obs_data_t *fx_filter_settings(fx_filter_t *fx)
 	return s;
 }
 
-void fx_filter_tick(fx_filter_t *fx, float seconds)
+void fx_cb_tick(void *data, float seconds)
 {
+	fx_filter_t *fx = data;
 	// Wrapped to keep float precision; effects use periods that divide it.
 	fx->time = fmodf(fx->time + seconds, 3600.0f);
 	if (fx->has_gradient)
@@ -284,7 +286,7 @@ bool fx_filter_ensure_effect(fx_filter_t *fx)
 static fx_filter_t *move_target(fx_filter_t *fx, float *t)
 {
 	*t = 0.0f;
-	if (!fx->is_filter || !move_get_transition_filter)
+	if (!move_get_transition_filter)
 		return NULL;
 	obs_source_t *to_source = NULL;
 	const float f = move_get_transition_filter(fx->context, &to_source);
@@ -315,49 +317,27 @@ void fx_filter_set_common(fx_filter_t *fx, gs_effect_t *e, obs_data_t *settings,
 		fx->def->set_params(fx, e, settings, to, t, w, h);
 }
 
-void fx_filter_render(fx_filter_t *fx)
+void fx_cb_render(void *data, gs_effect_t *effect)
 {
-	if (!fx_filter_ensure_effect(fx)) {
-		if (fx->is_filter)
-			obs_source_skip_video_filter(fx->context);
-		return;
-	}
-
-	obs_data_t *settings = fx_filter_settings(fx);
-	const char *tech = fx->def->technique ? fx->def->technique(settings) : "Draw";
-
-	if (!fx->is_filter) {
-		const uint32_t w = fx->width, h = fx->height;
-		if (w && h) {
-			fx_filter_set_common(fx, fx->effect, settings, NULL, 0.0f, w, h, true, 0.0f);
-			const bool previous = gs_framebuffer_srgb_enabled();
-			gs_enable_framebuffer_srgb(true);
-			while (gs_effect_loop(fx->effect, tech))
-				gs_draw_sprite(NULL, 0, w, h);
-			gs_enable_framebuffer_srgb(previous);
-		}
-		obs_data_release(settings);
-		return;
-	}
-
+	UNUSED_PARAMETER(effect);
+	fx_filter_t *fx = data;
 	obs_source_t *target = obs_filter_get_target(fx->context);
 	const uint32_t w = obs_source_get_base_width(target);
 	const uint32_t h = obs_source_get_base_height(target);
-	if (!w || !h) {
+	if (!w || !h || !fx_filter_ensure_effect(fx)) {
 		obs_source_skip_video_filter(fx->context);
-		obs_data_release(settings);
 		return;
 	}
-
 	const enum gs_color_space preferred[] = {GS_CS_SRGB, GS_CS_SRGB_16F, GS_CS_709_EXTENDED};
 	const enum gs_color_space space = obs_source_get_color_space(target, OBS_COUNTOF(preferred), preferred);
 	if (space == GS_CS_709_EXTENDED) {
 		// HDR is not supported by these effects.
 		obs_source_skip_video_filter(fx->context);
-		obs_data_release(settings);
 		return;
 	}
 
+	obs_data_t *settings = fx_filter_settings(fx);
+	const char *tech = fx->def->technique ? fx->def->technique(settings) : "Draw";
 	float t = 0.0f;
 	fx_filter_t *to = move_target(fx, &t);
 	obs_data_t *to_settings = to ? fx_filter_settings(to) : NULL;
@@ -389,54 +369,16 @@ void fx_filter_render(fx_filter_t *fx)
 }
 
 /* ------------------------------------------------------------------------
- * Generic obs_source_info callbacks
+ * Properties
  * --------------------------------------------------------------------- */
 
-void fx_cb_destroy(void *data)
+obs_property_t *fx_slider(obs_properties_t *props, const char *key, const char *text, double min, double max,
+			  double step, const char *suffix)
 {
-	fx_filter_destroy(data);
-}
-
-void fx_cb_update(void *data, obs_data_t *settings)
-{
-	fx_filter_update(data, settings);
-}
-
-void fx_cb_tick(void *data, float seconds)
-{
-	fx_filter_tick(data, seconds);
-}
-
-void fx_cb_render(void *data, gs_effect_t *effect)
-{
-	UNUSED_PARAMETER(effect);
-	fx_filter_render(data);
-}
-
-uint32_t fx_cb_width(void *data)
-{
-	fx_filter_t *fx = data;
-	return fx->width;
-}
-
-uint32_t fx_cb_height(void *data)
-{
-	fx_filter_t *fx = data;
-	return fx->height;
-}
-
-void fx_add_size_properties(obs_properties_t *props)
-{
-	obs_properties_add_int(props, "width", obs_module_text("GradientSource.Width"), 1, 16384, 1);
-	obs_properties_add_int(props, "height", obs_module_text("GradientSource.Height"), 1, 16384, 1);
-}
-
-void fx_size_defaults(obs_data_t *settings)
-{
-	struct obs_video_info ovi;
-	const bool have = obs_get_video_info(&ovi);
-	obs_data_set_default_int(settings, "width", have ? ovi.base_width : 1920);
-	obs_data_set_default_int(settings, "height", have ? ovi.base_height : 1080);
+	obs_property_t *p = obs_properties_add_float_slider(props, key, obs_module_text(text), min, max, step);
+	if (suffix)
+		obs_property_float_set_suffix(p, suffix);
+	return p;
 }
 
 void fx_add_blend_list(obs_properties_t *props, const char *key)

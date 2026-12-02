@@ -208,6 +208,7 @@ static void time_destroy_hook(fx_filter_t *fx)
 }
 
 static const struct fx_filter_def time_def = {
+	.name = "TimeFxFilter",
 	.effect_file = "shaders/fx/time-fx.effect",
 	.dither_key = "tf_dither",
 	.create = time_create_hook,
@@ -579,17 +580,6 @@ static void time_render(void *data, gs_effect_t *unused)
  * obs_source_info
  * --------------------------------------------------------------------- */
 
-static const char *time_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("TimeFxFilter");
-}
-
-static void *time_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&time_def, settings, source);
-}
-
 static void time_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "tf_mode", MODE_ECHO);
@@ -745,14 +735,9 @@ static obs_properties_t *time_properties(void *data)
 }
 
 struct obs_source_info spectrum_time_fx_filter = {
-	.id = "spectrum_time_fx_filter",
+	FX_SOURCE_INFO("spectrum_time_fx_filter", time_def),
 	.type = OBS_SOURCE_TYPE_FILTER,
 	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = time_name,
-	.create = time_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
 	.video_render = time_render,
 	.get_properties = time_properties,
 	.get_defaults = time_defaults,

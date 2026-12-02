@@ -279,6 +279,7 @@ static void ct_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *sett
 }
 
 static const struct fx_filter_def color_tools_def = {
+	.name = "ColorToolsFilter",
 	.effect_file = "shaders/fx/color-tools.effect",
 	.dither_key = "ct_dither",
 	.set_params = ct_set_params,
@@ -290,17 +291,6 @@ static const struct fx_filter_def color_tools_def = {
 /* ------------------------------------------------------------------------
  * Source info
  * --------------------------------------------------------------------- */
-
-static const char *color_tools_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("ColorToolsFilter");
-}
-
-static void *color_tools_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&color_tools_def, settings, source);
-}
 
 static void color_tools_defaults(obs_data_t *settings)
 {
@@ -453,15 +443,7 @@ static obs_properties_t *color_tools_properties(void *data)
 }
 
 struct obs_source_info spectrum_color_tools_filter = {
-	.id = "spectrum_color_tools_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = color_tools_name,
-	.create = color_tools_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = fx_cb_render,
+	FX_FILTER_INFO("spectrum_color_tools_filter", color_tools_def),
 	.get_properties = color_tools_properties,
 	.get_defaults = color_tools_defaults,
 };

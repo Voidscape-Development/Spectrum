@@ -46,12 +46,16 @@ void tr_set_common(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, g
 		   float progress, float raw, uint32_t cx, uint32_t cy);
 
 // obs_source_info callbacks shared by every transition (data is the
-// fx_filter_t, created with tr_create()).
-void *tr_create(const struct tr_def *def, obs_data_t *settings, obs_source_t *source);
+// fx_filter_t).
 void tr_video_render(void *data, gs_effect_t *effect);
 bool tr_audio_render(void *data, uint64_t *ts_out, struct obs_source_audio_mix *audio, uint32_t mixers, size_t channels,
 		     size_t sample_rate);
 enum gs_color_space tr_video_get_color_space(void *data, size_t count, const enum gs_color_space *preferred_spaces);
+
+// The obs_source_info fields of a transition (tr_def is a struct tr_def).
+#define TR_INFO(source_id, tr_def)                                                                       \
+	FX_SOURCE_INFO(source_id, tr_def), .type = OBS_SOURCE_TYPE_TRANSITION, .video_render = tr_video_render, \
+	.audio_render = tr_audio_render, .video_get_color_space = tr_video_get_color_space
 
 // Common settings: easing first, then the edge glow group.
 void tr_defaults_common(obs_data_t *settings);

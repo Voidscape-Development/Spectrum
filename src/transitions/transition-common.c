@@ -59,11 +59,6 @@ static void tr_callback(void *data, gs_texture_t *a, gs_texture_t *b, float t, u
 	obs_data_release(settings);
 }
 
-void *tr_create(const struct tr_def *def, obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&def->fx, settings, source);
-}
-
 void tr_video_render(void *data, gs_effect_t *effect)
 {
 	UNUSED_PARAMETER(effect);

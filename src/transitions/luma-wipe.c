@@ -148,6 +148,7 @@ static void luma_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *se
 static const struct tr_def luma_wipe_def = {
 	.fx =
 		{
+			.name = "LumaWipeTransition",
 			.effect_file = "shaders/transitions/luma-wipe.effect",
 			.gradient_prefix = TR_EDGE_PREFIX,
 			.set_params = luma_set_params,
@@ -157,17 +158,6 @@ static const struct tr_def luma_wipe_def = {
 			.destroy = luma_destroy_hook,
 		},
 };
-
-static const char *luma_wipe_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("LumaWipeTransition");
-}
-
-static void *luma_wipe_create(obs_data_t *settings, obs_source_t *source)
-{
-	return tr_create(&luma_wipe_def, settings, source);
-}
 
 static void luma_wipe_defaults(obs_data_t *settings)
 {
@@ -228,16 +218,7 @@ static obs_properties_t *luma_wipe_properties(void *data)
 }
 
 struct obs_source_info spectrum_luma_wipe_transition = {
-	.id = "spectrum_luma_wipe_transition",
-	.type = OBS_SOURCE_TYPE_TRANSITION,
-	.get_name = luma_wipe_name,
-	.create = luma_wipe_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = tr_video_render,
-	.audio_render = tr_audio_render,
+	TR_INFO("spectrum_luma_wipe_transition", luma_wipe_def),
 	.get_properties = luma_wipe_properties,
 	.get_defaults = luma_wipe_defaults,
-	.video_get_color_space = tr_video_get_color_space,
 };

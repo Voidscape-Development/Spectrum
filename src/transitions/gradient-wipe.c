@@ -6,21 +6,11 @@
 static const struct tr_def gradient_wipe_def = {
 	.fx =
 		{
+			.name = "GradientWipeTransition",
 			.effect_file = "shaders/transitions/gradient-wipe.effect",
 			.gradient_prefix = TR_EDGE_PREFIX,
 		},
 };
-
-static const char *gradient_wipe_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("GradientWipeTransition");
-}
-
-static void *gradient_wipe_create(obs_data_t *settings, obs_source_t *source)
-{
-	return tr_create(&gradient_wipe_def, settings, source);
-}
 
 static void gradient_wipe_defaults(obs_data_t *settings)
 {
@@ -67,16 +57,7 @@ static obs_properties_t *gradient_wipe_properties(void *data)
 }
 
 struct obs_source_info spectrum_gradient_wipe_transition = {
-	.id = "spectrum_gradient_wipe_transition",
-	.type = OBS_SOURCE_TYPE_TRANSITION,
-	.get_name = gradient_wipe_name,
-	.create = gradient_wipe_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = tr_video_render,
-	.audio_render = tr_audio_render,
+	TR_INFO("spectrum_gradient_wipe_transition", gradient_wipe_def),
 	.get_properties = gradient_wipe_properties,
 	.get_defaults = gradient_wipe_defaults,
-	.video_get_color_space = tr_video_get_color_space,
 };

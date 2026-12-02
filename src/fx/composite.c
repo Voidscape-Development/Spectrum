@@ -216,6 +216,7 @@ static void composite_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_
 }
 
 static const struct fx_filter_def composite_def = {
+	.name = "CompositeFilter",
 	.effect_file = "shaders/fx/composite.effect",
 	.gradient_prefix = CM_GRADIENT,
 	.dither_key = "cm_dither",
@@ -225,17 +226,6 @@ static const struct fx_filter_def composite_def = {
 	.tick = composite_tick_hook,
 	.destroy = composite_destroy_hook,
 };
-
-static const char *composite_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("CompositeFilter");
-}
-
-static void *composite_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&composite_def, settings, source);
-}
 
 static void composite_defaults(obs_data_t *settings)
 {
@@ -376,15 +366,7 @@ static obs_properties_t *composite_properties(void *data)
 }
 
 struct obs_source_info spectrum_composite_filter = {
-	.id = "spectrum_composite_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = composite_name,
-	.create = composite_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = fx_cb_render,
+	FX_FILTER_INFO("spectrum_composite_filter", composite_def),
 	.get_properties = composite_properties,
 	.get_defaults = composite_defaults,
 };

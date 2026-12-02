@@ -431,6 +431,7 @@ static void warp_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *se
 }
 
 static const struct fx_filter_def warp_def = {
+	.name = "WarpFilter",
 	.effect_file = "shaders/fx/warp.effect",
 	.dither_key = "wp_dither",
 	.set_params = warp_set_params,
@@ -442,17 +443,6 @@ static const struct fx_filter_def warp_def = {
 /* ------------------------------------------------------------------------
  * obs_source_info
  * --------------------------------------------------------------------- */
-
-static const char *warp_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("WarpFilter");
-}
-
-static void *warp_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&warp_def, settings, source);
-}
 
 static void warp_defaults(obs_data_t *settings)
 {
@@ -638,15 +628,7 @@ static obs_properties_t *warp_properties(void *data)
 }
 
 struct obs_source_info spectrum_warp_filter = {
-	.id = "spectrum_warp_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = warp_name,
-	.create = warp_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = fx_cb_render,
+	FX_FILTER_INFO("spectrum_warp_filter", warp_def),
 	.get_properties = warp_properties,
 	.get_defaults = warp_defaults,
 };

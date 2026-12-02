@@ -6,21 +6,11 @@
 #define GM_PREFIX "gm_gradient_"
 
 static const struct fx_filter_def gradient_map_def = {
+	.name = "GradientMapFilter",
 	.effect_file = "shaders/fx/gradient-map.effect",
 	.gradient_prefix = GM_PREFIX,
 	.dither_key = "gm_dither",
 };
-
-static const char *gradient_map_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("GradientMapFilter");
-}
-
-static void *gradient_map_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&gradient_map_def, settings, source);
-}
 
 static void gradient_map_defaults(obs_data_t *settings)
 {
@@ -71,15 +61,7 @@ static obs_properties_t *gradient_map_properties(void *data)
 }
 
 struct obs_source_info spectrum_gradient_map_filter = {
-	.id = "spectrum_gradient_map_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = gradient_map_name,
-	.create = gradient_map_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = fx_cb_render,
+	FX_FILTER_INFO("spectrum_gradient_map_filter", gradient_map_def),
 	.get_properties = gradient_map_properties,
 	.get_defaults = gradient_map_defaults,
 };

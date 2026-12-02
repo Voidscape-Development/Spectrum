@@ -4,20 +4,10 @@
 #include "../common/fx-filter.h"
 
 static const struct fx_filter_def stylize_def = {
+	.name = "StylizeFilter",
 	.effect_file = "shaders/fx/stylize.effect",
 	.dither_key = "st_dither",
 };
-
-static const char *stylize_name(void *unused)
-{
-	UNUSED_PARAMETER(unused);
-	return obs_module_text("StylizeFilter");
-}
-
-static void *stylize_create(obs_data_t *settings, obs_source_t *source)
-{
-	return fx_filter_create(&stylize_def, settings, source);
-}
 
 static void stylize_defaults(obs_data_t *settings)
 {
@@ -101,15 +91,7 @@ static obs_properties_t *stylize_properties(void *data)
 }
 
 struct obs_source_info spectrum_stylize_filter = {
-	.id = "spectrum_stylize_filter",
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = stylize_name,
-	.create = stylize_create,
-	.destroy = fx_cb_destroy,
-	.update = fx_cb_update,
-	.video_tick = fx_cb_tick,
-	.video_render = fx_cb_render,
+	FX_FILTER_INFO("spectrum_stylize_filter", stylize_def),
 	.get_properties = stylize_properties,
 	.get_defaults = stylize_defaults,
 };
