@@ -1136,50 +1136,19 @@ static bool ensure_lut(gradient_t *g)
 }
 
 // The parameters of gradient.effect, looked up once when it is loaded.
-enum effect_param {
-	P_LUT,
-	P_LUT_SIZE,
-	P_SIZE,
-	P_CENTER,
-	P_AXIS,
-	P_INV_RADIUS,
-	P_FOCAL,
-	P_SHAPE,
-	P_REPEAT_MODE,
-	P_OFFSET,
-	P_REPETITIONS,
-	P_TWIST,
-	P_HUE_SHIFT,
-	P_CORNER, // 4: top left, top right, bottom left, bottom right
-	P_CORNER_SPACE = P_CORNER + 4,
-	P_CORNER_SMOOTH,
-	P_MESH_DATA,
-	P_MESH_DIMS,
-	P_MESH_SMOOTH,
-	P_MESH_IMAGE,
-	P_POINT_COLOR, // GRADIENT_POINTS_MAX of each
-	P_POINT_POS = P_POINT_COLOR + GRADIENT_POINTS_MAX,
-	P_POINT_COUNT = P_POINT_POS + GRADIENT_POINTS_MAX,
-	P_POINT_POWER,
-	P_OPACITY,
-	P_GRAIN_AMOUNT,
-	P_GRAIN_SIZE,
-	P_GRAIN_SEED,
-	P_DITHER_STEP,
-	P_COUNT
-};
-
-static const char *const param_names[] = {
-	"lut",          "lut_size",     "size",         "center",       "axis",          "inv_radius",   "focal",
-	"shape",        "repeat_mode",  "offset",       "repetitions",  "twist",         "hue_shift",    "corner_tl",
-	"corner_tr",    "corner_bl",    "corner_br",    "corner_space", "corner_smooth", "mesh_data",    "mesh_dims",
-	"mesh_smooth",  "mesh_image",   "point_color0", "point_color1", "point_color2",  "point_color3", "point_color4",
-	"point_color5", "point_color6", "point_color7", "point_pos0",   "point_pos1",    "point_pos2",   "point_pos3",
-	"point_pos4",   "point_pos5",   "point_pos6",   "point_pos7",   "point_count",   "point_power",  "opacity",
-	"grain_amount", "grain_size",   "grain_seed",   "dither_step",
-};
-_Static_assert(sizeof(param_names) / sizeof(param_names[0]) == P_COUNT && P_COUNT == GRADIENT_EFFECT_PARAMS,
-	       "effect parameter tables out of sync");
+#define EFFECT_PARAMS(X)                                                                                         \
+	X(lut) X(lut_size) X(size) X(center) X(axis) X(inv_radius) X(focal) X(shape) X(repeat_mode) X(offset)   \
+	X(repetitions) X(twist) X(hue_shift) X(corner_tl) X(corner_tr) X(corner_bl) X(corner_br) X(corner_space) \
+	X(corner_smooth) X(mesh_data) X(mesh_dims) X(mesh_smooth) X(mesh_image) X(point_color0) X(point_color1)  \
+	X(point_color2) X(point_color3) X(point_color4) X(point_color5) X(point_color6) X(point_color7)          \
+	X(point_pos0) X(point_pos1) X(point_pos2) X(point_pos3) X(point_pos4) X(point_pos5) X(point_pos6)        \
+	X(point_pos7) X(point_count) X(point_power) X(opacity) X(grain_amount) X(grain_size) X(grain_seed)       \
+	X(dither_step)
+#define PARAM_ENUM(name) P_##name,
+#define PARAM_NAME(name) #name,
+enum effect_param { EFFECT_PARAMS(PARAM_ENUM) P_COUNT };
+static const char *const param_names[] = {EFFECT_PARAMS(PARAM_NAME)};
+_Static_assert(P_COUNT == GRADIENT_EFFECT_PARAMS, "GRADIENT_EFFECT_PARAMS out of sync");
 
 static bool ensure_resources(gradient_t *g)
 {
@@ -1624,10 +1593,10 @@ static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
 			g->mesh_texrender = gs_texrender_create(GS_RGBA32F, GS_ZS_NONE);
 		gs_texrender_reset(g->mesh_texrender);
 
-		set_texture(g->params[P_MESH_DATA], g->mesh_tex);
-		set_vec2(g->params[P_MESH_DIMS], (float)m.cols, (float)m.rows);
-		set_float(g->params[P_MESH_SMOOTH], (float)smooth);
-		set_int(g->params[P_CORNER_SPACE], space_index(space));
+		set_texture(g->params[P_mesh_data], g->mesh_tex);
+		set_vec2(g->params[P_mesh_dims], (float)m.cols, (float)m.rows);
+		set_float(g->params[P_mesh_smooth], (float)smooth);
+		set_int(g->params[P_corner_space], space_index(space));
 
 		const bool previous = gs_framebuffer_srgb_enabled();
 		gs_enable_framebuffer_srgb(false);
@@ -1658,7 +1627,7 @@ static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
 		g->mesh_hash = hash;
 	}
 
-	set_texture(g->params[P_MESH_IMAGE], gs_texrender_get_texture(g->mesh_texrender));
+	set_texture(g->params[P_mesh_image], gs_texrender_get_texture(g->mesh_texrender));
 	return true;
 }
 
@@ -1687,14 +1656,14 @@ static void points_set_params(gradient_t *g, float w, float h)
 				y += amount * drift_wave(100 + i, 1, g->time_drift);
 			}
 		}
-		set_vec4(g->params[P_POINT_COLOR + i], c);
-		set_vec2(g->params[P_POINT_POS + i], x * w, y * h);
+		set_vec4(g->params[P_point_color0 + i], c);
+		set_vec2(g->params[P_point_pos0 + i], x * w, y * h);
 	}
-	set_int(g->params[P_POINT_COUNT], count);
+	set_int(g->params[P_point_count], count);
 	// Softness sets the falloff of the inverse distance weights: high
 	// powers give nearly flat cells, low ones wide, soft blends.
 	const float hard = 1.0f - g->point_softness;
-	set_float(g->params[P_POINT_POWER], 2.0f + 6.0f * hard * hard);
+	set_float(g->params[P_point_power], 2.0f + 6.0f * hard * hard);
 }
 
 static float farthest_corner(float cx, float cy, float w, float h)
@@ -1746,46 +1715,46 @@ static void set_params(gradient_t *g, uint32_t width, uint32_t height, float dit
 		fy *= 0.95f / fl;
 	}
 
-	set_vec2(p[P_SIZE], w, h);
-	set_vec2(p[P_CENTER], cx, cy);
-	set_vec2(p[P_AXIS], ca, sa);
-	set_vec2(p[P_INV_RADIUS], inv_rx, inv_ry);
-	set_vec2(p[P_FOCAL], fx, fy);
-	set_int(p[P_SHAPE], (int)g->shape);
+	set_vec2(p[P_size], w, h);
+	set_vec2(p[P_center], cx, cy);
+	set_vec2(p[P_axis], ca, sa);
+	set_vec2(p[P_inv_radius], inv_rx, inv_ry);
+	set_vec2(p[P_focal], fx, fy);
+	set_int(p[P_shape], (int)g->shape);
 	// Conic and spiral wrap around by nature: never pad them.
 	int repeat = (int)g->repeat;
 	if ((g->shape == GRADIENT_SHAPE_CONIC || g->shape == GRADIENT_SHAPE_SPIRAL) && g->repeat == GRADIENT_REPEAT_PAD)
 		repeat = GRADIENT_REPEAT_REPEAT;
-	set_int(p[P_REPEAT_MODE], repeat);
-	set_float(p[P_OFFSET], g->offset + g->time_scroll);
-	set_float(p[P_REPETITIONS], (float)g->repetitions);
-	set_float(p[P_TWIST], g->twist);
-	set_float(p[P_HUE_SHIFT], (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
-	set_float(p[P_LUT_SIZE], (float)GRADIENT_LUT_SIZE);
-	set_float(p[P_OPACITY], g->opacity);
-	set_float(p[P_GRAIN_AMOUNT], g->grain_amount * 0.2f);
-	set_float(p[P_GRAIN_SIZE], g->grain_size);
-	set_float(p[P_GRAIN_SEED], g->grain_seed);
-	set_float(p[P_DITHER_STEP], g->dither ? dither_step : 0.0f);
+	set_int(p[P_repeat_mode], repeat);
+	set_float(p[P_offset], g->offset + g->time_scroll);
+	set_float(p[P_repetitions], (float)g->repetitions);
+	set_float(p[P_twist], g->twist);
+	set_float(p[P_hue_shift], (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
+	set_float(p[P_lut_size], (float)GRADIENT_LUT_SIZE);
+	set_float(p[P_opacity], g->opacity);
+	set_float(p[P_grain_amount], g->grain_amount * 0.2f);
+	set_float(p[P_grain_size], g->grain_size);
+	set_float(p[P_grain_seed], g->grain_seed);
+	set_float(p[P_dither_step], g->dither ? dither_step : 0.0f);
 
 	// Corner colors, premultiplied in the interpolation space.
 	const enum gradient_interp corner_interp = blend_space(g);
-	set_int(p[P_CORNER_SPACE], space_index(corner_interp));
-	set_float(p[P_CORNER_SMOOTH], g->corner_smooth ? 1.0f : 0.0f);
+	set_int(p[P_corner_space], space_index(corner_interp));
+	set_float(p[P_corner_smooth], g->corner_smooth ? 1.0f : 0.0f);
 	for (int i = 0; i < 4; i++) {
 		float c[4];
 		to_space_premul(g->corners[i], corner_interp, c);
-		set_vec4(p[P_CORNER + i], c);
+		set_vec4(p[P_corner_tl + i], c);
 	}
-	set_texture(p[P_LUT], g->lut_texture);
+	set_texture(p[P_lut], g->lut_texture);
 
 	// Every uniform must be set, whichever shape is drawn. The mesh ones
 	// are set again by mesh_prepare.
 	points_set_params(g, w, h);
-	set_vec2(p[P_MESH_DIMS], 2.0f, 2.0f);
-	set_float(p[P_MESH_SMOOTH], 0.0f);
+	set_vec2(p[P_mesh_dims], 2.0f, 2.0f);
+	set_float(p[P_mesh_smooth], 0.0f);
 	if (g->mesh_texrender)
-		set_texture(p[P_MESH_IMAGE], gs_texrender_get_texture(g->mesh_texrender));
+		set_texture(p[P_mesh_image], gs_texrender_get_texture(g->mesh_texrender));
 }
 
 // The size of one quantisation step of the current render target, in
