@@ -557,23 +557,16 @@ GradientEditorDialog::GradientEditorDialog(gradient_t *gradient, QWidget *parent
 	form->addRow(T("Gradient.Editor.Midpoint"), _midpoint);
 
 	_ease = new QComboBox(this);
-	_ease->addItem(T("Gradient.Ease.Linear"), GRADIENT_EASE_LINEAR);
-	_ease->addItem(T("Gradient.Ease.Smooth"), GRADIENT_EASE_SMOOTH);
-	_ease->addItem(T("Gradient.Ease.In"), GRADIENT_EASE_IN);
-	_ease->addItem(T("Gradient.Ease.Out"), GRADIENT_EASE_OUT);
-	_ease->addItem(T("Gradient.Ease.InOut"), GRADIENT_EASE_IN_OUT);
-	_ease->addItem(T("Gradient.Ease.Step"), GRADIENT_EASE_STEP);
+	static const char *const eases[] = {"Gradient.Ease.Linear", "Gradient.Ease.Smooth", "Gradient.Ease.In",
+					    "Gradient.Ease.Out",    "Gradient.Ease.InOut",  "Gradient.Ease.Step"};
+	for (int i = 0; i < GRADIENT_EASE_STEP; i++)
+		_ease->addItem(T(eases[i]), i + 1);
 	_ease->setToolTip(T("Gradient.Editor.EaseTip"));
 	form->addRow(T("Gradient.Editor.Ease"), _ease);
 
 	_interp = new QComboBox(this);
-	_interp->addItem(T("Gradient.Interpolation.Oklab"), GRADIENT_INTERP_OKLAB);
-	_interp->addItem(T("Gradient.Interpolation.OklchShorter"), GRADIENT_INTERP_OKLCH_SHORTER);
-	_interp->addItem(T("Gradient.Interpolation.OklchLonger"), GRADIENT_INTERP_OKLCH_LONGER);
-	_interp->addItem(T("Gradient.Interpolation.OklchIncreasing"), GRADIENT_INTERP_OKLCH_INCREASING);
-	_interp->addItem(T("Gradient.Interpolation.OklchDecreasing"), GRADIENT_INTERP_OKLCH_DECREASING);
-	_interp->addItem(T("Gradient.Interpolation.LinearRgb"), GRADIENT_INTERP_LINEAR_RGB);
-	_interp->addItem(T("Gradient.Interpolation.Srgb"), GRADIENT_INTERP_SRGB);
+	for (int i = 0; i < GRADIENT_INTERP_SRGB; i++)
+		_interp->addItem(T(gradient_interp_names[i]), i + 1);
 	_interp->setCurrentIndex(std::max(0, _interp->findData((int)_originalInterp)));
 	form->addRow(T("Gradient.Interpolation"), _interp);
 

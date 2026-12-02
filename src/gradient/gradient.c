@@ -755,6 +755,16 @@ void gradient_update(gradient_t *g, obs_data_t *settings)
  * Properties
  * --------------------------------------------------------------------- */
 
+const char *const gradient_interp_names[GRADIENT_INTERP_SRGB] = {
+	"Gradient.Interpolation.Oklab",
+	"Gradient.Interpolation.OklchShorter",
+	"Gradient.Interpolation.OklchLonger",
+	"Gradient.Interpolation.OklchIncreasing",
+	"Gradient.Interpolation.OklchDecreasing",
+	"Gradient.Interpolation.LinearRgb",
+	"Gradient.Interpolation.Srgb",
+};
+
 static void set_visible(obs_properties_t *props, const char *name, bool visible)
 {
 	obs_property_t *p = obs_properties_get(props, name);
@@ -905,6 +915,17 @@ static bool edit_stops_clicked(obs_properties_t *props, obs_property_t *p, void 
 	return true;
 }
 
+// Adds an int list of the locale texts `items`, valued from 1.
+static obs_property_t *add_list(obs_properties_t *group, const char *name, const char *text_id,
+				const char *const *items, int count)
+{
+	obs_property_t *p = obs_properties_add_list(group, name, obs_module_text(text_id), OBS_COMBO_TYPE_LIST,
+						    OBS_COMBO_FORMAT_INT);
+	for (int i = 0; i < count; i++)
+		obs_property_list_add_int(p, obs_module_text(items[i]), i + 1);
+	return p;
+}
+
 static obs_property_t *add_float(obs_properties_t *group, const char *name, const char *text_id, double min, double max,
 				 double step, const char *suffix)
 {
@@ -914,10 +935,24 @@ static obs_property_t *add_float(obs_properties_t *group, const char *name, cons
 	return p;
 }
 
+// Adds the color and position of a mesh or free point, whose keys are
+// "<base>color", "<base>x" and "<base>y".
+static void add_point(obs_properties_t *props, const char *base, const char *label)
+{
+	char key[128], text[128];
+	snprintf(key, sizeof(key), "%scolor", base);
+	obs_properties_add_color_alpha(props, key, label);
+	for (int axis = 0; axis < 2; axis++) {
+		snprintf(key, sizeof(key), "%s%c", base, "xy"[axis]);
+		snprintf(text, sizeof(text), "%s %c", label, "XY"[axis]);
+		obs_property_t *p = obs_properties_add_float_slider(props, key, text, -50.0, 150.0, 0.1);
+		obs_property_float_set_suffix(p, "%");
+	}
+}
+
 static void add_mesh_properties(obs_properties_t *props, const char *prefix, gradient_t *g)
 {
-	char kbuf[128];
-	char text[128];
+	char kbuf[128], base[128], text[128];
 	obs_property_t *p;
 	obs_properties_t *mesh = obs_properties_create();
 
@@ -940,15 +975,7 @@ static void add_mesh_properties(obs_properties_t *props, const char *prefix, gra
 	for (int r = 0; r < GRADIENT_MESH_MAX; r++) {
 		for (int c = 0; c < GRADIENT_MESH_MAX; c++) {
 			snprintf(text, sizeof(text), "%s %d,%d", point_text, r + 1, c + 1);
-			obs_properties_add_color_alpha(mesh, mesh_key(kbuf, prefix, r, c, "color"), text);
-			snprintf(text, sizeof(text), "%s %d,%d X", point_text, r + 1, c + 1);
-			p = obs_properties_add_float_slider(mesh, mesh_key(kbuf, prefix, r, c, "x"), text, -50.0, 150.0,
-							    0.1);
-			obs_property_float_set_suffix(p, "%");
-			snprintf(text, sizeof(text), "%s %d,%d Y", point_text, r + 1, c + 1);
-			p = obs_properties_add_float_slider(mesh, mesh_key(kbuf, prefix, r, c, "y"), text, -50.0, 150.0,
-							    0.1);
-			obs_property_float_set_suffix(p, "%");
+			add_point(mesh, mesh_key(base, prefix, r, c, ""), text);
 		}
 	}
 
@@ -959,13 +986,7 @@ static void add_mesh_properties(obs_properties_t *props, const char *prefix, gra
 	obs_property_set_long_description(p, obs_module_text("Gradient.Points.Softness.Description"));
 	for (int i = 0; i < GRADIENT_POINTS_MAX; i++) {
 		snprintf(text, sizeof(text), "%s %d", point_text, i + 1);
-		obs_properties_add_color_alpha(mesh, point_key(kbuf, prefix, i, "color"), text);
-		snprintf(text, sizeof(text), "%s %d X", point_text, i + 1);
-		p = obs_properties_add_float_slider(mesh, point_key(kbuf, prefix, i, "x"), text, -50.0, 150.0, 0.1);
-		obs_property_float_set_suffix(p, "%");
-		snprintf(text, sizeof(text), "%s %d Y", point_text, i + 1);
-		p = obs_properties_add_float_slider(mesh, point_key(kbuf, prefix, i, "y"), text, -50.0, 150.0, 0.1);
-		obs_property_float_set_suffix(p, "%");
+		add_point(mesh, point_key(base, prefix, i, ""), text);
 	}
 
 	obs_properties_add_group(props, KEY("mesh_group"), obs_module_text("Gradient.MeshGroup"), OBS_GROUP_NORMAL,
@@ -987,18 +1008,12 @@ void gradient_properties_ex(obs_properties_t *props, const char *prefix, gradien
 	obs_properties_t *group = obs_properties_create();
 
 	if (!map) {
-		p = obs_properties_add_list(group, KEY("shape"), obs_module_text("Gradient.Shape"), OBS_COMBO_TYPE_LIST,
-					    OBS_COMBO_FORMAT_INT);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Linear"), GRADIENT_SHAPE_LINEAR);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Reflected"), GRADIENT_SHAPE_REFLECTED);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Radial"), GRADIENT_SHAPE_RADIAL);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Elliptical"), GRADIENT_SHAPE_ELLIPTICAL);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Conic"), GRADIENT_SHAPE_CONIC);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Spiral"), GRADIENT_SHAPE_SPIRAL);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Diamond"), GRADIENT_SHAPE_DIAMOND);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Corners"), GRADIENT_SHAPE_CORNERS);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Mesh"), GRADIENT_SHAPE_MESH);
-		obs_property_list_add_int(p, obs_module_text("Gradient.Shape.Points"), GRADIENT_SHAPE_POINTS);
+		static const char *const shapes[] = {"Gradient.Shape.Linear",  "Gradient.Shape.Reflected",
+						     "Gradient.Shape.Radial",  "Gradient.Shape.Elliptical",
+						     "Gradient.Shape.Conic",   "Gradient.Shape.Spiral",
+						     "Gradient.Shape.Diamond", "Gradient.Shape.Corners",
+						     "Gradient.Shape.Mesh",    "Gradient.Shape.Points"};
+		p = add_list(group, KEY("shape"), "Gradient.Shape", shapes, GRADIENT_SHAPE_POINTS);
 		obs_property_set_modified_callback2(p, shape_modified, (void *)prefix);
 	}
 
@@ -1008,72 +1023,53 @@ void gradient_properties_ex(obs_properties_t *props, const char *prefix, gradien
 				       colors_from_source_clicked, g);
 	obs_property_set_long_description(p, obs_module_text("Gradient.ColorsFromSource.Description"));
 
-	p = obs_properties_add_list(group, KEY("interp"), obs_module_text("Gradient.Interpolation"),
-				    OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.Oklab"), GRADIENT_INTERP_OKLAB);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.OklchShorter"),
-				  GRADIENT_INTERP_OKLCH_SHORTER);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.OklchLonger"),
-				  GRADIENT_INTERP_OKLCH_LONGER);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.OklchIncreasing"),
-				  GRADIENT_INTERP_OKLCH_INCREASING);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.OklchDecreasing"),
-				  GRADIENT_INTERP_OKLCH_DECREASING);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.LinearRgb"), GRADIENT_INTERP_LINEAR_RGB);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Interpolation.Srgb"), GRADIENT_INTERP_SRGB);
+	p = add_list(group, KEY("interp"), "Gradient.Interpolation", gradient_interp_names, GRADIENT_INTERP_SRGB);
 	obs_property_set_long_description(p, obs_module_text("Gradient.Interpolation.Description"));
+	static const char *const repeats[] = {"Gradient.Repeat.Pad", "Gradient.Repeat.Repeat",
+					      "Gradient.Repeat.Mirror"};
+	add_list(group, KEY("repeat"), "Gradient.Repeat", repeats, GRADIENT_REPEAT_MIRROR);
 
-	p = obs_properties_add_list(group, KEY("repeat"), obs_module_text("Gradient.Repeat"), OBS_COMBO_TYPE_LIST,
-				    OBS_COMBO_FORMAT_INT);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Repeat.Pad"), GRADIENT_REPEAT_PAD);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Repeat.Repeat"), GRADIENT_REPEAT_REPEAT);
-	obs_property_list_add_int(p, obs_module_text("Gradient.Repeat.Mirror"), GRADIENT_REPEAT_MIRROR);
-
-	if (map) {
-		add_float(group, KEY("offset"), "Gradient.Offset", -100.0, 100.0, 0.1, "%");
-		obs_properties_add_group(props, KEY("group"), obs_module_text("Gradient.Group"), OBS_GROUP_NORMAL,
-					 group);
-		obs_properties_t *anim = obs_properties_create();
-		add_float(anim, KEY("anim_scroll"), "Gradient.Anim.Scroll", -5.0, 5.0, 0.01, "/s");
-		add_float(anim, KEY("anim_hue"), "Gradient.Anim.Hue", -360.0, 360.0, 0.1, "°/s");
-		add_float(anim, KEY("hue_shift"), "Gradient.HueShift", -180.0, 180.0, 0.1, "°");
-		obs_properties_add_group(props, KEY("anim_group"), obs_module_text("Gradient.AnimGroup"),
-					 OBS_GROUP_NORMAL, anim);
-		return;
+	if (!map) {
+		add_float(group, KEY("center_x"), "Gradient.CenterX", -100.0, 200.0, 0.1, "%");
+		add_float(group, KEY("center_y"), "Gradient.CenterY", -100.0, 200.0, 0.1, "%");
+		add_float(group, KEY("angle"), "Gradient.Angle", -360.0, 360.0, 0.1, "°");
+		add_float(group, KEY("scale"), "Gradient.Scale", 1.0, 1000.0, 0.1, "%");
+		add_float(group, KEY("aspect"), "Gradient.Aspect", 10.0, 1000.0, 0.1, "%");
+		add_float(group, KEY("focal_x"), "Gradient.FocalX", -95.0, 95.0, 0.1, "%");
+		add_float(group, KEY("focal_y"), "Gradient.FocalY", -95.0, 95.0, 0.1, "%");
+		add_float(group, KEY("twist"), "Gradient.Twist", -10.0, 10.0, 0.01, NULL);
+		obs_properties_add_int_slider(group, KEY("repetitions"), obs_module_text("Gradient.Repetitions"), 1, 32,
+					      1);
 	}
-
-	add_float(group, KEY("center_x"), "Gradient.CenterX", -100.0, 200.0, 0.1, "%");
-	add_float(group, KEY("center_y"), "Gradient.CenterY", -100.0, 200.0, 0.1, "%");
-	add_float(group, KEY("angle"), "Gradient.Angle", -360.0, 360.0, 0.1, "°");
-	add_float(group, KEY("scale"), "Gradient.Scale", 1.0, 1000.0, 0.1, "%");
-	add_float(group, KEY("aspect"), "Gradient.Aspect", 10.0, 1000.0, 0.1, "%");
-	add_float(group, KEY("focal_x"), "Gradient.FocalX", -95.0, 95.0, 0.1, "%");
-	add_float(group, KEY("focal_y"), "Gradient.FocalY", -95.0, 95.0, 0.1, "%");
-	add_float(group, KEY("twist"), "Gradient.Twist", -10.0, 10.0, 0.01, NULL);
-	obs_properties_add_int_slider(group, KEY("repetitions"), obs_module_text("Gradient.Repetitions"), 1, 32, 1);
 	add_float(group, KEY("offset"), "Gradient.Offset", -100.0, 100.0, 0.1, "%");
-
-	obs_properties_add_color_alpha(group, KEY("corner_tl"), obs_module_text("Gradient.Corner.TopLeft"));
-	obs_properties_add_color_alpha(group, KEY("corner_tr"), obs_module_text("Gradient.Corner.TopRight"));
-	obs_properties_add_color_alpha(group, KEY("corner_bl"), obs_module_text("Gradient.Corner.BottomLeft"));
-	obs_properties_add_color_alpha(group, KEY("corner_br"), obs_module_text("Gradient.Corner.BottomRight"));
-	obs_properties_add_bool(group, KEY("corner_smooth"), obs_module_text("Gradient.Corner.Smooth"));
-
+	if (!map) {
+		obs_properties_add_color_alpha(group, KEY("corner_tl"), obs_module_text("Gradient.Corner.TopLeft"));
+		obs_properties_add_color_alpha(group, KEY("corner_tr"), obs_module_text("Gradient.Corner.TopRight"));
+		obs_properties_add_color_alpha(group, KEY("corner_bl"), obs_module_text("Gradient.Corner.BottomLeft"));
+		obs_properties_add_color_alpha(group, KEY("corner_br"), obs_module_text("Gradient.Corner.BottomRight"));
+		obs_properties_add_bool(group, KEY("corner_smooth"), obs_module_text("Gradient.Corner.Smooth"));
+	}
 	obs_properties_add_group(props, KEY("group"), obs_module_text("Gradient.Group"), OBS_GROUP_NORMAL, group);
 
 	/* Mesh and free points */
-	add_mesh_properties(props, prefix, g);
+	if (!map)
+		add_mesh_properties(props, prefix, g);
 
 	/* Animation */
 	obs_properties_t *anim = obs_properties_create();
-	add_float(anim, KEY("anim_rotate"), "Gradient.Anim.Rotate", -360.0, 360.0, 0.1, "°/s");
+	if (!map)
+		add_float(anim, KEY("anim_rotate"), "Gradient.Anim.Rotate", -360.0, 360.0, 0.1, "°/s");
 	add_float(anim, KEY("anim_scroll"), "Gradient.Anim.Scroll", -5.0, 5.0, 0.01, "/s");
 	add_float(anim, KEY("anim_hue"), "Gradient.Anim.Hue", -360.0, 360.0, 0.1, "°/s");
 	add_float(anim, KEY("hue_shift"), "Gradient.HueShift", -180.0, 180.0, 0.1, "°");
-	add_float(anim, KEY("drift_amount"), "Gradient.Drift", 0.0, 100.0, 0.1, "%");
-	add_float(anim, KEY("drift_speed"), "Gradient.DriftSpeed", 0.0, 10.0, 0.01, "x");
+	if (!map) {
+		add_float(anim, KEY("drift_amount"), "Gradient.Drift", 0.0, 100.0, 0.1, "%");
+		add_float(anim, KEY("drift_speed"), "Gradient.DriftSpeed", 0.0, 10.0, 0.01, "x");
+	}
 	obs_properties_add_group(props, KEY("anim_group"), obs_module_text("Gradient.AnimGroup"), OBS_GROUP_NORMAL,
 				 anim);
+	if (map)
+		return;
 
 	/* Finish */
 	obs_properties_t *finish = obs_properties_create();

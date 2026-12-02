@@ -228,6 +228,9 @@ size_t gradient_palette_to_stops(const uint32_t *colors, size_t count, struct gr
 // point colors when the shape is a mesh or free points.
 void gradient_apply_palette(obs_data_t *settings, const char *prefix, const uint32_t *colors, size_t count);
 
+// Locale keys of the interpolation modes, indexed by mode - 1.
+extern const char *const gradient_interp_names[GRADIENT_INTERP_SRGB];
+
 // Small color helpers, shared with the editor.
 float gradient_srgb_to_linear(float v);
 float gradient_linear_to_srgb(float v);
