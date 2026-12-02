@@ -96,7 +96,6 @@ struct mask_shape_data {
 	struct vec4 rectangle_corner_radius;
 	struct vec4 rectangle_corner_style;
 	float rectangle_squircle_exponent;
-	float rectangle_max_corner_radius;
 
 	// Parameters for circle mask
 	float radius;
@@ -142,7 +141,6 @@ struct mask_shape_data {
 	gs_eparam_t *param_global_scale;
 	gs_eparam_t *param_corner_radius;
 	gs_eparam_t *param_rectangle_alpha_zero;
-	gs_eparam_t *param_max_corner_radius;
 	gs_eparam_t *param_rectangle_corner_style;
 	gs_eparam_t *param_rectangle_squircle_exponent;
 	gs_eparam_t *param_rectangle_feather_shift;

@@ -13,7 +13,6 @@ uniform float zoom;
 uniform float2 aspect_ratio;
 uniform float2 global_position;
 uniform float global_scale;
-uniform float max_corner_radius;
 uniform float4 corner_radius;
 uniform float4 corner_style;
 uniform float squircle_exponent;
@@ -56,6 +55,8 @@ float SDF(float2 coord, float2 dims, float4 radii, float4 styles)
 	radii.xy = coord.x > 0.0f ? radii.xy : radii.zw;
 	styles.xy = coord.x > 0.0f ? styles.xy : styles.zw;
 	radii.x = coord.y > 0.0f ? radii.x : radii.y;
+	// Keep the radius within the box so oversized corners don't distort the shape.
+	radii.x = min(radii.x, max(min(dims.x, dims.y), 0.0f));
 	styles.x = coord.y > 0.0f ? styles.x : styles.y;
 	float2 dist = abs(coord) - dims;
 	return CornerSDF(dist.x, dist.y, radii.x, styles.x, squircle_exponent, 0.7071068f);

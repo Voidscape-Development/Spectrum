@@ -25,7 +25,6 @@ mask_shape_data_t *mask_shape_create()
 	data->param_corner_radius = NULL;
 	data->param_rect_aspect_ratio = NULL;
 	data->param_rectangle_aa_scale = NULL;
-	data->param_max_corner_radius = NULL;
 	data->param_rectangle_corner_style = NULL;
 	data->param_rectangle_squircle_exponent = NULL;
 	data->param_rectangle_feather_amount = NULL;
@@ -314,25 +313,20 @@ void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_da
 		data->global_scale = 100.0f;
 	}
 
+	// Corner radii scale with the shape so Width/Height (fit) scaling keeps them proportional.
+	const float shape_scale = data->global_scale / 100.0f;
 	data->corner_radius_type = (uint32_t)obs_data_get_int(settings, "rectangle_corner_type");
 	if (data->corner_radius_type == MASK_CORNER_UNIFORM) {
 		float r = (float)obs_data_get_double(settings, "rectangle_corner_radius");
 		vec4_set(&data->rectangle_corner_radius, r, r, r, r);
-		data->rectangle_max_corner_radius = r;
 	} else {
 		vec4_set(&data->rectangle_corner_radius,
 			 (float)obs_data_get_double(settings, "rectangle_corner_radius_br"),
 			 (float)obs_data_get_double(settings, "rectangle_corner_radius_tr"),
 			 (float)obs_data_get_double(settings, "rectangle_corner_radius_bl"),
 			 (float)obs_data_get_double(settings, "rectangle_corner_radius_tl"));
-		float max_radius = -1.0;
-		for (uint32_t i = 0; i < 4; i++) {
-			if (data->rectangle_corner_radius.ptr[i] > max_radius) {
-				max_radius = data->rectangle_corner_radius.ptr[i];
-			}
-		}
-		data->rectangle_max_corner_radius = max_radius;
 	}
+	vec4_mulf(&data->rectangle_corner_radius, &data->rectangle_corner_radius, shape_scale);
 	if (data->corner_radius_type == MASK_CORNER_UNIFORM) {
 		float style = (float)obs_data_get_int(settings, "rectangle_corner_style");
 		vec4_set(&data->rectangle_corner_style, style, style, style, style);
@@ -359,15 +353,12 @@ void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_da
 			? (float)obs_data_get_double(settings, "circle_radius")
 			: (float)obs_data_get_double(settings, "circle_radius") * (float)cos(M_PI / data->num_sides);
 
-	data->radius = radius * data->global_scale / 100.0f;
+	data->radius = radius * shape_scale;
 
 	data->ellipse.x = (float)obs_data_get_double(settings, "shape_ellipse_a");
 	data->ellipse.y = (float)obs_data_get_double(settings, "shape_ellipse_b");
 
 	update_super_formula(data, settings);
-
-	float shape_corner_radius = (float)obs_data_get_double(settings, "shape_corner_radius");
-	data->shape_corner_radius = shape_corner_radius < data->radius ? shape_corner_radius : data->radius;
 
 	data->feather_amount = (uint32_t)obs_data_get_int(settings, "shape_feather_type") == MASK_SHAPE_FEATHER_NONE
 				       ? 0.0f
@@ -384,6 +375,9 @@ void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_da
 	case MASK_SHAPE_FEATHER_NONE:
 		data->feather_shift = 0.0f;
 	}
+	// Clamp so corners can't exceed the (feather-shrunk) shape and invert it.
+	data->shape_corner_radius = fminf((float)obs_data_get_double(settings, "shape_corner_radius") * shape_scale,
+					  fmaxf(data->radius - data->feather_shift, 0.0f));
 	const float radius_shift = data->mask_shape_type == SHAPE_POLYGON
 					   ? (data->feather_shift + data->shape_corner_radius)
 					   : data->feather_shift;
@@ -412,14 +406,13 @@ void mask_shape_update(mask_shape_data_t *data, base_filter_data_t *base, obs_da
 	data->ecs.x = (float)cos(data->en);
 	data->ecs.y = (float)sin(data->en);
 
-	data->star_corner_radius = (float)obs_data_get_double(settings, "star_corner_radius");
-
-	data->star_outer_radius =
-		(float)obs_data_get_double(settings, "shape_star_outer_radius") * data->global_scale / 100.0f -
-		(data->feather_shift + data->star_corner_radius);
-
-	float heart_size = (float)obs_data_get_double(settings, "heart_size");
-	data->heart_size = heart_size * data->global_scale / 100.0f - (data->feather_shift + data->star_corner_radius);
+	const float star_size =
+		(float)obs_data_get_double(settings, "shape_star_outer_radius") * shape_scale - data->feather_shift;
+	const float heart_size = (float)obs_data_get_double(settings, "heart_size") * shape_scale - data->feather_shift;
+	data->star_corner_radius = fminf((float)obs_data_get_double(settings, "star_corner_radius") * shape_scale,
+					 fmaxf(data->mask_shape_type == SHAPE_HEART ? heart_size : star_size, 0.0f));
+	data->star_outer_radius = star_size - data->star_corner_radius;
+	data->heart_size = heart_size - data->star_corner_radius;
 }
 
 void update_super_formula(mask_shape_data_t *data, obs_data_t *settings)
@@ -1507,14 +1500,6 @@ static void render_rectangle_mask(mask_shape_data_t *data, base_filter_data_t *b
 				gs_effect_set_float(data->param_rectangle_squircle_exponent,
 						    data->rectangle_squircle_exponent * (1.0f - f) +
 							    data_to->rectangle_squircle_exponent * f);
-
-				float max_corner_radius =
-					(data->rectangle_max_corner_radius / scale_factor * (data->zoom / 100.0f)) *
-						(1.0f - f) +
-					(data_to->rectangle_max_corner_radius / scale_factor *
-					 (data_to->zoom / 100.0f)) *
-						f;
-				gs_effect_set_float(data->param_max_corner_radius, max_corner_radius);
 			} else {
 				float scale_factor =
 					(data->shape_relative ? data->global_scale / 100.0f : 1.0f) * (1.0f - f) + f;
@@ -1558,11 +1543,6 @@ static void render_rectangle_mask(mask_shape_data_t *data, base_filter_data_t *b
 				gs_effect_set_vec4(data->param_rectangle_corner_style, &data->rectangle_corner_style);
 				gs_effect_set_float(data->param_rectangle_squircle_exponent,
 						    data->rectangle_squircle_exponent);
-
-				float max_corner_radius =
-					(data->rectangle_max_corner_radius / scale_factor * (data->zoom / 100.0f)) *
-					(1.0f - f);
-				gs_effect_set_float(data->param_max_corner_radius, max_corner_radius);
 			}
 			if (color_adj_to) {
 				const float min_brightness =
@@ -1659,10 +1639,6 @@ static void render_rectangle_mask(mask_shape_data_t *data, base_filter_data_t *b
 			gs_effect_set_vec4(data->param_corner_radius, &data->rectangle_corner_radius);
 			gs_effect_set_vec4(data->param_rectangle_corner_style, &data->rectangle_corner_style);
 			gs_effect_set_float(data->param_rectangle_squircle_exponent, data->rectangle_squircle_exponent);
-
-			float max_corner_radius =
-				data->rectangle_max_corner_radius / scale_factor * (data->zoom / 100.0f);
-			gs_effect_set_float(data->param_max_corner_radius, max_corner_radius);
 
 			const float min_brightness = color_adj->adj_brightness ? color_adj->min_brightness : 0.0f;
 			gs_effect_set_float(data->param_rectangle_min_brightness, min_brightness);
@@ -2248,8 +2224,6 @@ static void load_rectangle_mask_effect(mask_shape_data_t *data)
 				data->param_global_scale = param;
 			} else if (strcmp(info.name, "corner_radius") == 0) {
 				data->param_corner_radius = param;
-			} else if (strcmp(info.name, "max_corner_radius") == 0) {
-				data->param_max_corner_radius = param;
 			} else if (strcmp(info.name, "corner_style") == 0) {
 				data->param_rectangle_corner_style = param;
 			} else if (strcmp(info.name, "squircle_exponent") == 0) {
