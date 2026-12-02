@@ -25,7 +25,5 @@ struct mask_filter_data {
 	mask_feather_data_t *feather_data;
 	mask_svg_data_t *svg_data;
 
-	bool invert;
-	bool multiPassShader;
 	bool source_size_set;
 };

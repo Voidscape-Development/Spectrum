@@ -1,22 +1,8 @@
 #include "masks-filter.h"
 #include "masks.h"
+#include "obs-utils.h"
 
-struct obs_source_info spectrum_mask_filter = {
-	.id = "spectrum_mask_filter",
-	.version = 2,
-	.type = OBS_SOURCE_TYPE_FILTER,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
-	.get_name = mask_filter_name,
-	.create = mask_filter_create,
-	.destroy = mask_filter_destroy,
-	.update = mask_filter_update_v2,
-	.video_render = mask_filter_video_render,
-	.video_tick = mask_filter_video_tick,
-	.get_width = mask_filter_width,
-	.get_height = mask_filter_height,
-	.get_properties = mask_filter_properties,
-	.get_defaults = mask_filter_defaults_v2,
-};
+static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
 
 static const char *mask_filter_name(void *unused)
 {
@@ -37,18 +23,18 @@ static void *mask_filter_create(obs_data_t *settings, obs_source_t *source)
 
 	filter->base = bzalloc(sizeof(base_filter_data_t));
 	filter->base->context = source;
-	filter->base->input_texrender = create_or_reset_texrender(filter->base->input_texrender, GS_RGBA);
-	filter->base->output_texrender = create_or_reset_texrender(filter->base->output_texrender, GS_RGBA);
-	filter->base->param_output_image = NULL;
-	filter->base->rendered = false;
-	filter->base->rendering = false;
+	filter->base->input_texrender = create_or_reset_texrender(NULL, GS_RGBA);
+	filter->base->output_texrender = create_or_reset_texrender(NULL, GS_RGBA);
+	filter->base->output_effect = load_shader_effect(NULL, "/shaders/masks/render_output.effect");
+	if (filter->base->output_effect) {
+		filter->base->param_output_image =
+			gs_effect_get_param_by_name(filter->base->output_effect, "output_image");
+	}
 
 	filter->svg_data = mask_svg_create(settings, filter->base);
 
 	filter->color_adj_data = bzalloc(sizeof(color_adjustments_data_t));
-	filter->multiPassShader = true;
 
-	load_output_effect(filter);
 	obs_source_update(source, settings);
 
 	return filter;
@@ -56,7 +42,6 @@ static void *mask_filter_create(obs_data_t *settings, obs_source_t *source)
 
 static void mask_filter_destroy(void *data)
 {
-	// This function should clear up all memory the plugin uses.
 	mask_filter_data_t *filter = data;
 
 	mask_source_destroy(filter->source_data);
@@ -68,15 +53,9 @@ static void mask_filter_destroy(void *data)
 	mask_svg_destroy(filter->svg_data);
 
 	obs_enter_graphics();
-	if (filter->base->input_texrender) {
-		gs_texrender_destroy(filter->base->input_texrender);
-	}
-	if (filter->base->output_texrender) {
-		gs_texrender_destroy(filter->base->output_texrender);
-	}
-	if (filter->base->output_effect) {
-		gs_effect_destroy(filter->base->output_effect);
-	}
+	gs_texrender_destroy(filter->base->input_texrender);
+	gs_texrender_destroy(filter->base->output_texrender);
+	gs_effect_destroy(filter->base->output_effect);
 	obs_leave_graphics();
 
 	bfree(filter->base);
@@ -98,8 +77,6 @@ static uint32_t mask_filter_height(void *data)
 
 static void mask_filter_update(void *data, obs_data_t *settings)
 {
-	// Called after UI is updated, should assign new UI values to
-	// data structure pointers/values/etc..
 	mask_filter_data_t *filter = data;
 	if (filter->base->width > 0 && (float)obs_data_get_double(settings, "shape_center_x") < -1.e8) {
 		double width = (double)obs_source_get_width(filter->base->context);
@@ -123,42 +100,7 @@ static void mask_filter_update(void *data, obs_data_t *settings)
 
 	color_adjustments_update(filter->color_adj_data, settings);
 
-	mask_shape_update(filter->shape_data, filter->base, settings, 1);
-	mask_source_update(filter->source_data, settings);
-	mask_gradient_update(filter->gradient_data, settings);
-	mask_bsm_update(filter->bsm_data, settings);
-	mask_feather_update(filter->feather_data, settings);
-	mask_svg_update(filter->svg_data, filter->base, settings);
-}
-
-static void mask_filter_update_v2(void *data, obs_data_t *settings)
-{
-	// Called after UI is updated, should assign new UI values to
-	// data structure pointers/values/etc..
-	mask_filter_data_t *filter = data;
-	if (filter->base->width > 0 && (float)obs_data_get_double(settings, "shape_center_x") < -1.e8) {
-		double width = (double)obs_source_get_width(filter->base->context);
-		double height = (double)obs_source_get_height(filter->base->context);
-		obs_data_set_double(settings, "shape_center_x", width / 2.0);
-		obs_data_set_double(settings, "position_x", width / 2.0);
-		obs_data_set_double(settings, "shape_center_y", height / 2.0);
-		obs_data_set_double(settings, "position_y", height / 2.0);
-	}
-	if (filter->base->width > 0 && (float)obs_data_get_double(settings, "mask_gradient_position") < -1.e8) {
-		double width = (double)obs_source_get_width(filter->base->context);
-		obs_data_set_double(settings, "mask_gradient_position", width / 2.0);
-	}
-	if (!filter->source_size_set &&
-	    mask_shape_set_source_size(settings, filter->base->width, filter->base->height)) {
-		filter->source_size_set = true;
-		obs_source_update_properties(filter->base->context);
-	}
-	filter->base->mask_effect = (uint32_t)obs_data_get_int(settings, "mask_effect");
-	filter->base->mask_type = (uint32_t)obs_data_get_int(settings, "mask_type");
-
-	color_adjustments_update(filter->color_adj_data, settings);
-
-	mask_shape_update(filter->shape_data, filter->base, settings, 2);
+	mask_shape_update(filter->shape_data, filter->base, settings);
 	mask_source_update(filter->source_data, settings);
 	mask_gradient_update(filter->gradient_data, settings);
 	mask_bsm_update(filter->bsm_data, settings);
@@ -167,70 +109,39 @@ static void mask_filter_update_v2(void *data, obs_data_t *settings)
 	mask_svg_update(filter->svg_data, filter->base, settings);
 }
 
-static void mask_filter_video_render(void *data, gs_effect_t *effect)
-{
-	UNUSED_PARAMETER(effect);
-	mask_filter_data_t *filter = data;
-	bool multiPass = mask_filter_multi_pass(filter);
-
-	if (multiPass) {
-		if (filter->base->rendered) {
-			draw_output(filter);
-			return;
-		}
-		filter->base->rendering = true;
-		// 1. Get the input source as a texture renderer
-		//    accessed as filter->input_texrender after call
-		get_input_source(filter->base);
-		if (!filter->base->input_texture_generated) {
-			filter->base->rendering = false;
-			obs_source_skip_video_filter(filter->base->context);
-			return;
-		}
-
-		// 3. Create Stroke Mask
-		// Call a rendering functioner, e.g.:
-		render_mask(filter);
-
-		//gs_texrender_t *tmp = filter->base->output_texrender;
-		//filter->base->output_texrender = filter->base->input_texrender;
-		//filter->base->input_texrender = tmp;
-
-		// 3. Draw result (filter->output_texrender) to source
-		draw_output(filter);
-		filter->base->rendered = true;
-		filter->base->rendering = false;
-	} else {
-		filter->base->rendering = true;
-
-		render_mask(filter);
-
-		filter->base->rendered = true;
-		filter->base->rendering = false;
-	}
-}
-
+// Only the BSM mask (and unknown types) render through the input/output
+// texrenders; every other type draws straight through the filter.
 static bool mask_filter_multi_pass(mask_filter_data_t *filter)
 {
+	const uint32_t type = filter->base->mask_type;
+	return type == MASK_TYPE_BSM || type < MASK_TYPE_SHAPE || type > MASK_TYPE_SVG;
+}
 
-	switch (filter->base->mask_type) {
-	case MASK_TYPE_CHROMA_KEY:
-		return false;
-	case MASK_TYPE_FEATHER:
-		return false;
-	case MASK_TYPE_SHAPE:
-		return false;
-	case MASK_TYPE_GRADIENT:
-		return false;
-	case MASK_TYPE_SOURCE:
-		return false;
-	case MASK_TYPE_IMAGE:
-		return false;
-	case MASK_TYPE_SVG:
-		return false;
-	default:
-		return true;
+static void draw_output(mask_filter_data_t *filter)
+{
+	const enum gs_color_space preferred_spaces[] = {
+		GS_CS_SRGB,
+		GS_CS_SRGB_16F,
+		GS_CS_709_EXTENDED,
+	};
+
+	const enum gs_color_space source_space = obs_source_get_color_space(
+		obs_filter_get_target(filter->base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
+
+	const enum gs_color_format format = gs_get_format_from_space(source_space);
+
+	if (!obs_source_process_filter_begin_with_color_space(filter->base->context, format, source_space,
+							      OBS_NO_DIRECT_RENDERING)) {
+		return;
 	}
+
+	gs_texture_t *texture = gs_texrender_get_texture(filter->base->output_texrender);
+	if (filter->base->param_output_image) {
+		gs_effect_set_texture(filter->base->param_output_image, texture);
+	}
+
+	obs_source_process_filter_end(filter->base->context, filter->base->output_effect, filter->base->width,
+				      filter->base->height);
 }
 
 static void render_mask(mask_filter_data_t *filter)
@@ -280,6 +191,28 @@ static void render_mask(mask_filter_data_t *filter)
 	}
 }
 
+static void mask_filter_video_render(void *data, gs_effect_t *effect)
+{
+	UNUSED_PARAMETER(effect);
+	mask_filter_data_t *filter = data;
+
+	if (!mask_filter_multi_pass(filter)) {
+		render_mask(filter);
+		return;
+	}
+
+	if (!filter->base->rendered) {
+		get_input_source(filter->base);
+		if (!filter->base->input_texture_generated) {
+			obs_source_skip_video_filter(filter->base->context);
+			return;
+		}
+		render_mask(filter);
+		filter->base->rendered = true;
+	}
+	draw_output(filter);
+}
+
 static obs_properties_t *mask_filter_properties(void *data)
 {
 	mask_filter_data_t *filter = data;
@@ -293,7 +226,7 @@ static obs_properties_t *mask_filter_properties(void *data)
 	obs_property_list_add_int(mask_effect_list, obs_module_text(MASK_EFFECT_ADJUSTMENT_LABEL),
 				  MASK_EFFECT_ADJUSTMENT);
 
-	obs_property_set_modified_callback2(mask_effect_list, setting_mask_effect_modified, data);
+	obs_property_set_modified_callback2(mask_effect_list, setting_mask_type_modified, data);
 
 	obs_property_t *mask_type_list = obs_properties_add_list(props, "mask_type", obs_module_text("MaskFilter.Type"),
 								 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
@@ -325,250 +258,99 @@ static obs_properties_t *mask_filter_properties(void *data)
 	return props;
 }
 
-static bool setting_mask_effect_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
-{
-	int mask_effect = (int)obs_data_get_int(settings, "mask_effect");
-	setting_visibility("mask_adjustments_group", mask_effect == MASK_EFFECT_ADJUSTMENT, props);
+// Every property whose visibility depends on the mask type. All are hidden,
+// then the ones belonging to the selected type are shown again.
+static const char *const mask_type_props[] = {
+	"mask_source",
+	"mask_source_image",
+	"mask_source_scaling_type",
+	"mask_source_scaling_group",
+	"mask_source_group",
+	"source_mask_compression_group",
+	"shape_type",
+	"shape_relative",
+	"shape_frame_check",
+	"rectangle_source_group",
+	"rectangle_rounded_corners_group",
+	"shape_feather_group",
+	"scale_position_group",
+	"mask_gradient_group",
+	"bsm_mask_source",
+	"bsm_time",
+	"bsm_freeze",
+	"key_type",
+	"show_matte",
+	"mask_advanced_key_group",
+	"mask_super_key_group",
+	"mask_feather_group",
+	"mask_svg_group",
+	"mask_svg_advanced_group",
+};
 
-	setting_mask_type_modified(data, props, p, settings);
-	return true;
-}
-
+// Also the modified callback of "mask_effect".
 static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
 {
-	UNUSED_PARAMETER(p);
-	int mask_type = (int)obs_data_get_int(settings, "mask_type");
-	int effect_type = (int)obs_data_get_int(settings, "mask_effect");
-	int key_type = (int)obs_data_get_int(settings, "key_type");
-	int scaling_type = (int)obs_data_get_int(settings, "mask_source_scaling_type");
 	mask_filter_data_t *filter = data;
+	const uint32_t mask_type = (uint32_t)obs_data_get_int(settings, "mask_type");
+	const int64_t mask_effect = obs_data_get_int(settings, "mask_effect");
+	const bool alpha = mask_effect == MASK_EFFECT_ALPHA;
+
+	setting_visibility("mask_adjustments_group", mask_effect == MASK_EFFECT_ADJUSTMENT, props);
+
+	if (mask_type < MASK_TYPE_SHAPE || mask_type > MASK_TYPE_SVG) {
+		return false;
+	}
+	for (size_t i = 0; i < OBS_COUNTOF(mask_type_props); i++) {
+		setting_visibility(mask_type_props[i], false, props);
+	}
 
 	switch (mask_type) {
 	case MASK_TYPE_SHAPE:
-		setting_visibility("mask_source", false, props);
-		setting_visibility("mask_source_image", false, props);
-		setting_visibility("mask_source_scaling_type", false, props);
-		setting_visibility("mask_source_scaling_group", false, props);
-		setting_visibility("mask_source_group", false, props);
-		setting_visibility("source_mask_compression_group", false, props);
 		setting_visibility("shape_type", true, props);
 		setting_visibility("shape_relative", true, props);
-		setting_visibility("shape_frame_check", effect_type == MASK_EFFECT_ALPHA, props);
+		setting_visibility("shape_frame_check", alpha, props);
 		setting_visibility("rectangle_source_group", true, props);
 		setting_visibility("rectangle_rounded_corners_group", true, props);
 		setting_visibility("shape_feather_group", true, props);
-		setting_visibility("scale_position_group", effect_type == MASK_EFFECT_ALPHA, props);
-		setting_visibility("mask_gradient_group", false, props);
+		setting_visibility("scale_position_group", alpha, props);
 		set_shape_settings_visibility(filter->shape_data, props, p, settings);
-		setting_visibility("bsm_mask_source", false, props);
-		setting_visibility("bsm_time", false, props);
-		setting_visibility("bsm_freeze", false, props);
-		setting_visibility("key_type", false, props);
-		setting_visibility("show_matte", false, props);
-		setting_visibility("mask_advanced_key_group", false, props);
-		setting_visibility("mask_super_key_group", false, props);
-		setting_visibility("mask_feather_group", false, props);
-		setting_visibility("mask_svg_group", false, props);
-		setting_visibility("mask_svg_advanced_group", false, props);
-		return true;
+		break;
 	case MASK_TYPE_SOURCE:
-		setting_visibility("mask_source", true, props);
-		setting_visibility("mask_source_image", false, props);
-		setting_visibility("mask_source_scaling_type", true, props);
-		setting_visibility("mask_source_scaling_group", scaling_type == MASK_SOURCE_SCALING_MANUAL, props);
-
-		setting_visibility("mask_source_group", true, props);
-		setting_visibility("source_mask_compression_group", true, props);
-		setting_visibility("shape_type", false, props);
-		setting_visibility("shape_relative", false, props);
-		setting_visibility("shape_frame_check", false, props);
-		setting_visibility("rectangle_source_group", false, props);
-		setting_visibility("rectangle_rounded_corners_group", false, props);
-		setting_visibility("shape_feather_group", false, props);
-		setting_visibility("scale_position_group", false, props);
-		setting_mask_source_filter_modified(props, p, settings);
-		setting_visibility("mask_gradient_group", false, props);
-		setting_visibility("bsm_mask_source", false, props);
-		setting_visibility("bsm_time", false, props);
-		setting_visibility("bsm_freeze", false, props);
-		setting_visibility("key_type", false, props);
-		setting_visibility("show_matte", false, props);
-		setting_visibility("mask_advanced_key_group", false, props);
-		setting_visibility("mask_super_key_group", false, props);
-		setting_visibility("mask_feather_group", false, props);
-		setting_visibility("mask_svg_group", false, props);
-		setting_visibility("mask_svg_advanced_group", false, props);
-		return true;
 	case MASK_TYPE_IMAGE:
-		setting_visibility("mask_source", false, props);
-		setting_visibility("mask_source_image", true, props);
+		setting_visibility(mask_type == MASK_TYPE_SOURCE ? "mask_source" : "mask_source_image", true, props);
 		setting_visibility("mask_source_scaling_type", true, props);
-		setting_visibility("mask_source_scaling_group", scaling_type == MASK_SOURCE_SCALING_MANUAL, props);
-
+		setting_visibility("mask_source_scaling_group",
+				   obs_data_get_int(settings, "mask_source_scaling_type") == MASK_SOURCE_SCALING_MANUAL,
+				   props);
 		setting_visibility("mask_source_group", true, props);
 		setting_visibility("source_mask_compression_group", true, props);
-		setting_visibility("shape_type", false, props);
-		setting_visibility("shape_relative", false, props);
-		setting_visibility("shape_frame_check", false, props);
-		setting_visibility("rectangle_source_group", false, props);
-		setting_visibility("rectangle_rounded_corners_group", false, props);
-		setting_visibility("shape_feather_group", false, props);
-		setting_visibility("scale_position_group", false, props);
 		setting_mask_source_filter_modified(props, p, settings);
-		setting_visibility("mask_gradient_group", false, props);
-		setting_visibility("bsm_mask_source", false, props);
-		setting_visibility("bsm_time", false, props);
-		setting_visibility("bsm_freeze", false, props);
-		setting_visibility("key_type", false, props);
-		setting_visibility("show_matte", false, props);
-		setting_visibility("mask_advanced_key_group", false, props);
-		setting_visibility("mask_super_key_group", false, props);
-		setting_visibility("mask_feather_group", false, props);
-		setting_visibility("mask_svg_group", false, props);
-		setting_visibility("mask_svg_advanced_group", false, props);
-		return true;
+		break;
 	case MASK_TYPE_GRADIENT:
-		setting_visibility("mask_source", false, props);
-		setting_visibility("mask_source_image", false, props);
-		setting_visibility("mask_source_scaling_type", false, props);
-		setting_visibility("mask_source_scaling_group", false, props);
-		setting_visibility("mask_source_group", false, props);
-		setting_visibility("source_mask_compression_group", false, props);
-		setting_visibility("shape_type", false, props);
-		setting_visibility("shape_relative", false, props);
-		setting_visibility("shape_frame_check", false, props);
-		setting_visibility("shape_feather_group", false, props);
-		setting_visibility("rectangle_source_group", false, props);
-		setting_visibility("rectangle_rounded_corners_group", false, props);
-		setting_visibility("scale_position_group", false, props);
 		setting_visibility("mask_gradient_group", true, props);
-		setting_visibility("bsm_mask_source", false, props);
-		setting_visibility("bsm_time", false, props);
-		setting_visibility("bsm_freeze", false, props);
-		setting_visibility("key_type", false, props);
-		setting_visibility("show_matte", false, props);
-		setting_visibility("mask_advanced_key_group", false, props);
-		setting_visibility("mask_super_key_group", false, props);
-		setting_visibility("mask_feather_group", false, props);
-		setting_visibility("mask_svg_group", false, props);
-		setting_visibility("mask_svg_advanced_group", false, props);
-		return true;
+		break;
 	case MASK_TYPE_BSM:
-		setting_visibility("mask_source", false, props);
-		setting_visibility("mask_source_image", false, props);
-		setting_visibility("mask_source_group", false, props);
-		setting_visibility("mask_source_scaling_type", false, props);
-		setting_visibility("mask_source_scaling_group", false, props);
-		setting_visibility("source_mask_compression_group", false, props);
-		setting_visibility("shape_type", false, props);
-		setting_visibility("shape_relative", false, props);
-		setting_visibility("shape_frame_check", false, props);
-		setting_visibility("shape_feather_group", false, props);
-		setting_visibility("rectangle_source_group", false, props);
-		setting_visibility("rectangle_rounded_corners_group", false, props);
-		setting_visibility("scale_position_group", false, props);
-		setting_visibility("mask_gradient_group", false, props);
-
 		setting_visibility("bsm_mask_source", true, props);
 		setting_visibility("bsm_time", true, props);
-		setting_visibility("bsm_freeze", effect_type == MASK_EFFECT_ALPHA, props);
-		setting_visibility("key_type", false, props);
-		setting_visibility("show_matte", false, props);
-		setting_visibility("mask_advanced_key_group", false, props);
-		setting_visibility("mask_super_key_group", false, props);
-		setting_visibility("mask_feather_group", false, props);
-		setting_visibility("mask_svg_group", false, props);
-		setting_visibility("mask_svg_advanced_group", false, props);
-		return true;
-	case MASK_TYPE_CHROMA_KEY:
-		setting_visibility("mask_source", false, props);
-		setting_visibility("mask_source_image", false, props);
-		setting_visibility("mask_source_group", false, props);
-		setting_visibility("mask_source_scaling_type", false, props);
-		setting_visibility("mask_source_scaling_group", false, props);
-		setting_visibility("source_mask_compression_group", false, props);
-		setting_visibility("shape_type", false, props);
-		setting_visibility("shape_relative", false, props);
-		setting_visibility("shape_frame_check", false, props);
-		setting_visibility("shape_feather_group", false, props);
-		setting_visibility("rectangle_source_group", false, props);
-		setting_visibility("rectangle_rounded_corners_group", false, props);
-		setting_visibility("scale_position_group", false, props);
-		setting_visibility("mask_gradient_group", false, props);
-
-		setting_visibility("bsm_mask_source", false, props);
-		setting_visibility("bsm_time", false, props);
-		setting_visibility("bsm_freeze", false, props);
-
+		setting_visibility("bsm_freeze", alpha, props);
+		break;
+	case MASK_TYPE_CHROMA_KEY: {
+		const int64_t key_type = obs_data_get_int(settings, "key_type");
 		setting_visibility("key_type", true, props);
 		setting_visibility("show_matte", true, props);
 		setting_visibility("mask_advanced_key_group", key_type == KEY_ADVANCED, props);
 		setting_visibility("mask_super_key_group", key_type == KEY_SUPER, props);
-
-		setting_visibility("mask_feather_group", false, props);
-		setting_visibility("mask_svg_group", false, props);
-		setting_visibility("mask_svg_advanced_group", false, props);
-		return true;
+		break;
+	}
 	case MASK_TYPE_FEATHER:
-		setting_visibility("mask_source", false, props);
-		setting_visibility("mask_source_image", false, props);
-		setting_visibility("mask_source_group", false, props);
-		setting_visibility("mask_source_scaling_type", false, props);
-		setting_visibility("mask_source_scaling_group", false, props);
-		setting_visibility("source_mask_compression_group", false, props);
-		setting_visibility("shape_type", false, props);
-		setting_visibility("shape_relative", false, props);
-		setting_visibility("shape_frame_check", false, props);
-		setting_visibility("shape_feather_group", false, props);
-		setting_visibility("rectangle_source_group", false, props);
-		setting_visibility("rectangle_rounded_corners_group", false, props);
-		setting_visibility("scale_position_group", false, props);
-		setting_visibility("mask_gradient_group", false, props);
-
-		setting_visibility("bsm_mask_source", false, props);
-		setting_visibility("bsm_time", false, props);
-		setting_visibility("bsm_freeze", false, props);
-
-		setting_visibility("key_type", false, props);
-		setting_visibility("show_matte", false, props);
-		setting_visibility("mask_advanced_key_group", false, props);
-		setting_visibility("mask_super_key_group", false, props);
-
 		setting_visibility("mask_feather_group", true, props);
-		setting_visibility("mask_svg_group", false, props);
-		setting_visibility("mask_svg_advanced_group", false, props);
-		return true;
+		break;
 	case MASK_TYPE_SVG:
-		setting_visibility("mask_source", false, props);
-		setting_visibility("mask_source_image", false, props);
-		setting_visibility("mask_source_group", false, props);
-		setting_visibility("mask_source_scaling_type", false, props);
-		setting_visibility("mask_source_scaling_group", false, props);
-		setting_visibility("source_mask_compression_group", false, props);
-		setting_visibility("shape_type", false, props);
-		setting_visibility("shape_relative", false, props);
-		setting_visibility("shape_frame_check", false, props);
-		setting_visibility("shape_feather_group", false, props);
-		setting_visibility("rectangle_source_group", false, props);
-		setting_visibility("rectangle_rounded_corners_group", false, props);
-		setting_visibility("scale_position_group", false, props);
-		setting_visibility("mask_gradient_group", false, props);
-
-		setting_visibility("bsm_mask_source", false, props);
-		setting_visibility("bsm_time", false, props);
-		setting_visibility("bsm_freeze", false, props);
-
-		setting_visibility("key_type", false, props);
-		setting_visibility("show_matte", false, props);
-		setting_visibility("mask_advanced_key_group", false, props);
-		setting_visibility("mask_super_key_group", false, props);
-
-		setting_visibility("mask_feather_group", false, props);
 		setting_visibility("mask_svg_group", true, props);
 		setting_visibility("mask_svg_advanced_group", true, props);
-		return true;
+		break;
 	}
-	return false;
+	return true;
 }
 
 static void mask_filter_video_tick(void *data, float seconds)
@@ -587,8 +369,7 @@ static void mask_filter_video_tick(void *data, float seconds)
 		obs_source_update(filter->base->context, NULL);
 	}
 
-	bool multiPass = mask_filter_multi_pass(filter);
-	if (!multiPass) {
+	if (!mask_filter_multi_pass(filter)) {
 		return;
 	}
 
@@ -603,21 +384,10 @@ static void mask_filter_defaults(obs_data_t *settings)
 	obs_data_set_default_int(settings, "mask_type", MASK_TYPE_SHAPE);
 
 	color_adjustments_defaults(settings);
-	mask_shape_defaults(settings, 1);
+	mask_shape_defaults(settings);
 	mask_gradient_defaults(settings);
 	mask_source_defaults(settings);
 	mask_bsm_defaults(settings);
-}
-
-static void mask_filter_defaults_v2(obs_data_t *settings)
-{
-	obs_data_set_default_int(settings, "mask_effect", MASK_EFFECT_ALPHA);
-	obs_data_set_default_int(settings, "mask_type", MASK_TYPE_SHAPE);
-
-	color_adjustments_defaults(settings);
-	mask_shape_defaults(settings, 2);
-	mask_gradient_defaults(settings);
-	mask_source_defaults(settings);
 	mask_chroma_key_defaults(settings);
 }
 
@@ -660,79 +430,19 @@ void get_input_source(base_filter_data_t *filter)
 	}
 }
 
-static void draw_output(mask_filter_data_t *filter)
-{
-	const enum gs_color_space preferred_spaces[] = {
-		GS_CS_SRGB,
-		GS_CS_SRGB_16F,
-		GS_CS_709_EXTENDED,
-	};
-
-	const enum gs_color_space source_space = obs_source_get_color_space(
-		obs_filter_get_target(filter->base->context), OBS_COUNTOF(preferred_spaces), preferred_spaces);
-
-	const enum gs_color_format format = gs_get_format_from_space(source_space);
-
-	if (!obs_source_process_filter_begin_with_color_space(filter->base->context, format, source_space,
-							      OBS_NO_DIRECT_RENDERING)) {
-		return;
-	}
-	//gs_blend_state_push();
-	//gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-
-	gs_texture_t *texture = gs_texrender_get_texture(filter->base->output_texrender);
-	gs_effect_t *pass_through = filter->base->output_effect;
-
-	if (filter->base->param_output_image) {
-		gs_effect_set_texture(filter->base->param_output_image, texture);
-	}
-
-	obs_source_process_filter_end(filter->base->context, pass_through, filter->base->width, filter->base->height);
-	//gs_blend_state_pop();
-}
-
-static void mask_filter_render_filter(mask_filter_data_t *filter)
-{
-	gs_texrender_t *tmp = filter->base->output_texrender;
-	filter->base->output_texrender = filter->base->input_texrender;
-	filter->base->input_texrender = tmp;
-}
-
-static void load_output_effect(mask_filter_data_t *filter)
-{
-	if (filter->base->output_effect != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(filter->base->output_effect);
-		filter->base->output_effect = NULL;
-		obs_leave_graphics();
-	}
-
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, "/shaders/masks/render_output.effect");
-	shader_text = load_shader_from_file(filename.array);
-	char *errors = NULL;
-	dstr_free(&filename);
-
-	obs_enter_graphics();
-	filter->base->output_effect = gs_effect_create(shader_text, NULL, &errors);
-	obs_leave_graphics();
-
-	bfree(shader_text);
-	if (filter->base->output_effect == NULL) {
-		blog(LOG_WARNING, "[Spectrum] Unable to load output.effect file.  Errors:\n%s",
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	} else {
-		size_t effect_count = gs_effect_get_num_params(filter->base->output_effect);
-		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
-			gs_eparam_t *param = gs_effect_get_param_by_idx(filter->base->output_effect, effect_index);
-			struct gs_effect_param_info info;
-			gs_effect_get_param_info(param, &info);
-			if (strcmp(info.name, "output_image") == 0) {
-				filter->base->param_output_image = param;
-			}
-		}
-	}
-}
+struct obs_source_info spectrum_mask_filter = {
+	.id = "spectrum_mask_filter",
+	.version = 2,
+	.type = OBS_SOURCE_TYPE_FILTER,
+	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
+	.get_name = mask_filter_name,
+	.create = mask_filter_create,
+	.destroy = mask_filter_destroy,
+	.update = mask_filter_update,
+	.video_render = mask_filter_video_render,
+	.video_tick = mask_filter_video_tick,
+	.get_width = mask_filter_width,
+	.get_height = mask_filter_height,
+	.get_properties = mask_filter_properties,
+	.get_defaults = mask_filter_defaults,
+};
