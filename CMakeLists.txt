@@ -17,8 +17,7 @@ add_library(${CMAKE_PROJECT_NAME} MODULE)
 find_package(libobs REQUIRED)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs)
 
-# The mask filter's icon browser needs the frontend API, Qt (Widgets/Svg/Xml),
-# libcurl and nlohmann_json.
+# The gradient editor and SVG masks need the frontend API and Qt (Widgets/Svg).
 if(NOT ENABLE_FRONTEND_API OR NOT ENABLE_QT)
   message(FATAL_ERROR "Spectrum requires ENABLE_FRONTEND_API and ENABLE_QT to be ON.")
 endif()
@@ -26,8 +25,8 @@ endif()
 find_package(obs-frontend-api REQUIRED)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::obs-frontend-api)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Core Svg Xml)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets Qt6::Svg Qt6::Xml)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Core Svg)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Qt6::Core Qt6::Widgets Qt6::Svg)
 target_compile_options(
   ${CMAKE_PROJECT_NAME}
   PRIVATE $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-quoted-include-in-framework-header -Wno-comma>
@@ -36,36 +35,6 @@ set_target_properties(
   ${CMAKE_PROJECT_NAME}
   PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
 )
-
-find_package(nlohmann_json 3.11 QUIET)
-if(NOT nlohmann_json_FOUND)
-  # Path where nlohmann_json is expected inside the Flatpak runtime
-  set(JSON_TARBALL_PATH "${CMAKE_SOURCE_DIR}/json.tar.xz")
-  if(EXISTS "${JSON_TARBALL_PATH}")
-    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}")
-    execute_process(
-      COMMAND ${CMAKE_COMMAND} -E tar xJf "${JSON_TARBALL_PATH}"
-      WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-    )
-    add_library(nlohmann_json INTERFACE)
-    target_include_directories(nlohmann_json INTERFACE "${CMAKE_BINARY_DIR}/json/single_include")
-    add_library(nlohmann_json::nlohmann_json ALIAS nlohmann_json)
-  else()
-    include(FetchContent)
-    FetchContent_Declare(json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz)
-    FetchContent_MakeAvailable(json)
-  endif()
-endif()
-
-find_package(CURL REQUIRED)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE nlohmann_json::nlohmann_json CURL::libcurl)
-
-if(APPLE)
-  target_link_libraries(
-    ${CMAKE_PROJECT_NAME}
-    PRIVATE "$<LINK_LIBRARY:FRAMEWORK,Security.framework>" "$<LINK_LIBRARY:FRAMEWORK,CoreFoundation.framework>"
-  )
-endif()
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c)
 
@@ -129,8 +98,6 @@ target_sources(
     src/masks/mask-chroma-key.h
     src/masks/mask-feather.c
     src/masks/mask-feather.h
-    src/masks/mask-font-awesome.cpp
-    src/masks/mask-font-awesome.hpp
     src/masks/mask-gradient.c
     src/masks/mask-gradient.h
     src/masks/mask-shape.c

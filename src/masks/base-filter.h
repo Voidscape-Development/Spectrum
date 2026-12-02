@@ -23,8 +23,6 @@
 #define MASK_TYPE_FEATHER_LABEL "MaskFilter.FeatherMask"
 #define MASK_TYPE_SVG 8
 #define MASK_TYPE_SVG_LABEL "MaskFilter.SvgMask"
-#define MASK_TYPE_FONT_AWESOME 9
-#define MASK_TYPE_FONT_AWESOME_LABEL "MaskFilter.FontAwesome"
 
 #ifdef __cplusplus
 extern "C" {

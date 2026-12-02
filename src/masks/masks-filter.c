@@ -1,13 +1,6 @@
 #include "masks-filter.h"
 #include "masks.h"
 
-void *mask_font_awesome_create(base_filter_data_t *base);
-void mask_font_awesome_destroy(void *);
-void mask_font_awesome_update(void *data, base_filter_data_t *base, obs_data_t *settings);
-void mask_font_awesome_defaults(void *data, obs_data_t *settings);
-void mask_font_awesome_properties(void *data, obs_properties_t *props);
-void mask_font_awesome_render(void *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);
-
 struct obs_source_info spectrum_mask_filter = {
 	.id = "spectrum_mask_filter",
 	.version = 2,
@@ -51,7 +44,6 @@ static void *mask_filter_create(obs_data_t *settings, obs_source_t *source)
 	filter->base->rendering = false;
 
 	filter->svg_data = mask_svg_create(settings, filter->base);
-	filter->font_awesome_data = mask_font_awesome_create(filter->base);
 
 	filter->color_adj_data = bzalloc(sizeof(color_adjustments_data_t));
 	filter->multiPassShader = true;
@@ -74,7 +66,6 @@ static void mask_filter_destroy(void *data)
 	mask_bsm_destroy(filter->bsm_data);
 	mask_feather_destroy(filter->feather_data);
 	mask_svg_destroy(filter->svg_data);
-	mask_font_awesome_destroy(filter->font_awesome_data);
 
 	obs_enter_graphics();
 	if (filter->base->input_texrender) {
@@ -138,7 +129,6 @@ static void mask_filter_update(void *data, obs_data_t *settings)
 	mask_bsm_update(filter->bsm_data, settings);
 	mask_feather_update(filter->feather_data, settings);
 	mask_svg_update(filter->svg_data, filter->base, settings);
-	mask_font_awesome_update(filter->font_awesome_data, filter->base, settings);
 }
 
 static void mask_filter_update_v2(void *data, obs_data_t *settings)
@@ -175,7 +165,6 @@ static void mask_filter_update_v2(void *data, obs_data_t *settings)
 	mask_chroma_key_update(filter->chroma_key_data, settings);
 	mask_feather_update(filter->feather_data, settings);
 	mask_svg_update(filter->svg_data, filter->base, settings);
-	mask_font_awesome_update(filter->font_awesome_data, filter->base, settings);
 }
 
 static void mask_filter_video_render(void *data, gs_effect_t *effect)
@@ -239,8 +228,6 @@ static bool mask_filter_multi_pass(mask_filter_data_t *filter)
 		return false;
 	case MASK_TYPE_SVG:
 		return false;
-	case MASK_TYPE_FONT_AWESOME:
-		return false;
 	default:
 		return true;
 	}
@@ -290,9 +277,6 @@ static void render_mask(mask_filter_data_t *filter)
 	case MASK_TYPE_SVG:
 		render_mask_svg(filter->svg_data, filter->base, filter->color_adj_data);
 		break;
-	case MASK_TYPE_FONT_AWESOME:
-		mask_font_awesome_render(filter->font_awesome_data, filter->base, filter->color_adj_data);
-		break;
 	}
 }
 
@@ -322,15 +306,12 @@ static obs_properties_t *mask_filter_properties(void *data)
 	obs_property_list_add_int(mask_type_list, obs_module_text(MASK_TYPE_CHROMA_KEY_LABEL), MASK_TYPE_CHROMA_KEY);
 	obs_property_list_add_int(mask_type_list, obs_module_text(MASK_TYPE_FEATHER_LABEL), MASK_TYPE_FEATHER);
 	obs_property_list_add_int(mask_type_list, obs_module_text(MASK_TYPE_SVG_LABEL), MASK_TYPE_SVG);
-	obs_property_list_add_int(mask_type_list, obs_module_text(MASK_TYPE_FONT_AWESOME_LABEL),
-				  MASK_TYPE_FONT_AWESOME);
 
 	obs_property_set_modified_callback2(mask_type_list, setting_mask_type_modified, data);
 
 	source_mask_top_properties(props, filter->source_data);
 	shape_mask_top_properties(props);
 	bsm_mask_top_properties(props);
-	mask_font_awesome_properties(filter->font_awesome_data, props);
 
 	color_adjustments_properties(props);
 
@@ -389,9 +370,6 @@ static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_
 		mask_setting_visibility("mask_feather_group", false, props);
 		mask_setting_visibility("mask_svg_group", false, props);
 		mask_setting_visibility("mask_svg_advanced_group", false, props);
-		mask_setting_visibility("mask_font_awesome_mask_props_group", false, props);
-		mask_setting_visibility("mask_font_awesome_group", false, props);
-		mask_setting_visibility("mask_font_awesome_advanced_group", false, props);
 		return true;
 	case MASK_TYPE_SOURCE:
 		mask_setting_visibility("mask_source", true, props);
@@ -420,9 +398,6 @@ static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_
 		mask_setting_visibility("mask_feather_group", false, props);
 		mask_setting_visibility("mask_svg_group", false, props);
 		mask_setting_visibility("mask_svg_advanced_group", false, props);
-		mask_setting_visibility("mask_font_awesome_mask_props_group", false, props);
-		mask_setting_visibility("mask_font_awesome_group", false, props);
-		mask_setting_visibility("mask_font_awesome_advanced_group", false, props);
 		return true;
 	case MASK_TYPE_IMAGE:
 		mask_setting_visibility("mask_source", false, props);
@@ -451,9 +426,6 @@ static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_
 		mask_setting_visibility("mask_feather_group", false, props);
 		mask_setting_visibility("mask_svg_group", false, props);
 		mask_setting_visibility("mask_svg_advanced_group", false, props);
-		mask_setting_visibility("mask_font_awesome_mask_props_group", false, props);
-		mask_setting_visibility("mask_font_awesome_group", false, props);
-		mask_setting_visibility("mask_font_awesome_advanced_group", false, props);
 		return true;
 	case MASK_TYPE_GRADIENT:
 		mask_setting_visibility("mask_source", false, props);
@@ -480,9 +452,6 @@ static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_
 		mask_setting_visibility("mask_feather_group", false, props);
 		mask_setting_visibility("mask_svg_group", false, props);
 		mask_setting_visibility("mask_svg_advanced_group", false, props);
-		mask_setting_visibility("mask_font_awesome_mask_props_group", false, props);
-		mask_setting_visibility("mask_font_awesome_group", false, props);
-		mask_setting_visibility("mask_font_awesome_advanced_group", false, props);
 		return true;
 	case MASK_TYPE_BSM:
 		mask_setting_visibility("mask_source", false, props);
@@ -510,9 +479,6 @@ static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_
 		mask_setting_visibility("mask_feather_group", false, props);
 		mask_setting_visibility("mask_svg_group", false, props);
 		mask_setting_visibility("mask_svg_advanced_group", false, props);
-		mask_setting_visibility("mask_font_awesome_mask_props_group", false, props);
-		mask_setting_visibility("mask_font_awesome_group", false, props);
-		mask_setting_visibility("mask_font_awesome_advanced_group", false, props);
 		return true;
 	case MASK_TYPE_CHROMA_KEY:
 		mask_setting_visibility("mask_source", false, props);
@@ -542,9 +508,6 @@ static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_
 		mask_setting_visibility("mask_feather_group", false, props);
 		mask_setting_visibility("mask_svg_group", false, props);
 		mask_setting_visibility("mask_svg_advanced_group", false, props);
-		mask_setting_visibility("mask_font_awesome_mask_props_group", false, props);
-		mask_setting_visibility("mask_font_awesome_group", false, props);
-		mask_setting_visibility("mask_font_awesome_advanced_group", false, props);
 		return true;
 	case MASK_TYPE_FEATHER:
 		mask_setting_visibility("mask_source", false, props);
@@ -574,9 +537,6 @@ static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_
 		mask_setting_visibility("mask_feather_group", true, props);
 		mask_setting_visibility("mask_svg_group", false, props);
 		mask_setting_visibility("mask_svg_advanced_group", false, props);
-		mask_setting_visibility("mask_font_awesome_group", false, props);
-		mask_setting_visibility("mask_font_awesome_mask_props_group", false, props);
-		mask_setting_visibility("mask_font_awesome_advanced_group", false, props);
 		return true;
 	case MASK_TYPE_SVG:
 		mask_setting_visibility("mask_source", false, props);
@@ -606,41 +566,6 @@ static bool setting_mask_type_modified(void *data, obs_properties_t *props, obs_
 		mask_setting_visibility("mask_feather_group", false, props);
 		mask_setting_visibility("mask_svg_group", true, props);
 		mask_setting_visibility("mask_svg_advanced_group", true, props);
-		mask_setting_visibility("mask_font_awesome_group", false, props);
-		mask_setting_visibility("mask_font_awesome_mask_props_group", false, props);
-		mask_setting_visibility("mask_font_awesome_advanced_group", false, props);
-		return true;
-	case MASK_TYPE_FONT_AWESOME:
-		mask_setting_visibility("mask_source", false, props);
-		mask_setting_visibility("mask_source_image", false, props);
-		mask_setting_visibility("mask_source_group", false, props);
-		mask_setting_visibility("mask_source_scaling_type", false, props);
-		mask_setting_visibility("mask_source_scaling_group", false, props);
-		mask_setting_visibility("source_mask_compression_group", false, props);
-		mask_setting_visibility("shape_type", false, props);
-		mask_setting_visibility("shape_relative", false, props);
-		mask_setting_visibility("shape_frame_check", false, props);
-		mask_setting_visibility("shape_feather_group", false, props);
-		mask_setting_visibility("rectangle_source_group", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("scale_position_group", false, props);
-		mask_setting_visibility("mask_gradient_group", false, props);
-
-		mask_setting_visibility("bsm_mask_source", false, props);
-		mask_setting_visibility("bsm_time", false, props);
-		mask_setting_visibility("bsm_freeze", false, props);
-
-		mask_setting_visibility("key_type", false, props);
-		mask_setting_visibility("show_matte", false, props);
-		mask_setting_visibility("mask_advanced_key_group", false, props);
-		mask_setting_visibility("mask_super_key_group", false, props);
-
-		mask_setting_visibility("mask_feather_group", false, props);
-		mask_setting_visibility("mask_svg_group", false, props);
-		mask_setting_visibility("mask_svg_advanced_group", false, props);
-		mask_setting_visibility("mask_font_awesome_group", true, props);
-		//mask_setting_visibility("mask_font_awesome_mask_props_group", true, props);
-		//mask_setting_visibility("mask_font_awesome_advanced_group", true, props);
 		return true;
 	}
 	return false;

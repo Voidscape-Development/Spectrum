@@ -1251,7 +1251,7 @@ bool setting_shape_relative_modified(obs_properties_t *props, obs_property_t *p,
 {
 	UNUSED_PARAMETER(p);
 	uint32_t mask_type = (uint32_t)obs_data_get_int(settings, "mask_type");
-	if (mask_type != MASK_TYPE_SHAPE && mask_type != MASK_TYPE_FONT_AWESOME) {
+	if (mask_type != MASK_TYPE_SHAPE) {
 		return false;
 	}
 	bool relative = obs_data_get_bool(settings, "shape_relative");
