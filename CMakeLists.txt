@@ -62,18 +62,17 @@ target_sources(
 target_sources(
   ${CMAKE_PROJECT_NAME}
   PRIVATE
+    src/stroke/base.c
+    src/stroke/base.h
     src/stroke/corners.c
     src/stroke/corners.h
-    src/stroke/defines.h
     src/stroke/glow.c
     src/stroke/glow.h
     src/stroke/glow-filter.c
-    src/stroke/glow-filter.h
     src/stroke/glow-types.h
     src/stroke/stroke.c
     src/stroke/stroke.h
     src/stroke/stroke-filter.c
-    src/stroke/stroke-filter.h
     src/stroke/stroke-types.h
     src/stroke/blur/alpha-blur.c
     src/stroke/blur/alpha-blur.h
