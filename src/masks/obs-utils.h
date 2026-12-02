@@ -1,5 +1,6 @@
 #pragma once
 #include <obs-module.h>
+#include <graphics/matrix4.h>
 
 #include <util/base.h>
 #include <util/dstr.h>

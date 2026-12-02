@@ -1432,6 +1432,12 @@ static void render_rectangle_mask(mask_shape_data_t *data, base_filter_data_t *b
 	if (source_space == GS_CS_709_EXTENDED) {
 		obs_source_skip_video_filter(base->context);
 	}
+	// Round the corners the scene item's crop / Crop to Bounding Box leaves visible; far off when uncropped.
+	// Read before the filter starts rendering, while the item's render transform is still current.
+	struct vec4 item_crop;
+	if (base->mask_effect != MASK_EFFECT_ALPHA ||
+	    !mask_get_item_crop(obs_filter_get_parent(base->context), &item_crop))
+		vec4_set(&item_crop, -1.e5f, -1.e5f, -1.e5f, -1.e5f);
 	const char *technique = base->mask_effect == MASK_EFFECT_ALPHA && !data->frame_check  ? "Alpha"
 				: base->mask_effect == MASK_EFFECT_ALPHA && data->frame_check ? "AlphaFrameCheck"
 											      : "Adjustments";
@@ -1667,12 +1673,6 @@ static void render_rectangle_mask(mask_shape_data_t *data, base_filter_data_t *b
 		}
 
 		gs_effect_set_float(data->param_rectangle_invert, data->invert_mask ? 1.0f : 0.0f);
-
-		// Round the corners the scene item's crop / Crop to Bounding Box leaves visible; far off when uncropped.
-		struct vec4 item_crop;
-		if (base->mask_effect != MASK_EFFECT_ALPHA ||
-		    !mask_get_item_crop(obs_filter_get_parent(base->context), &item_crop))
-			vec4_set(&item_crop, -1.e5f, -1.e5f, -1.e5f, -1.e5f);
 		gs_effect_set_vec4(data->param_rectangle_item_crop, &item_crop);
 
 		struct vec2 box_ar;

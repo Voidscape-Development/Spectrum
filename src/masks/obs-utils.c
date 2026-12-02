@@ -195,11 +195,37 @@ static void add_bounds_crop(float *tl, float *br, float over, uint32_t align, ui
 	*br += roundf(flipped ? a : over - a);
 }
 
+static bool has_crop(const struct vec4 *crop)
+{
+	return crop->x > 0.5f || crop->y > 0.5f || crop->z > 0.5f || crop->w > 0.5f;
+}
+
+// A cropped scene item renders its source into a texture the size of the visible area, with a transform that
+// scales and offsets the crop out of it (render_item in obs-scene.c). When that is the current transform, the crop
+// is read straight from it: exact for whichever item is rendering. Only the last filter on a source sees it.
+static bool crop_from_transform(float width, float height, struct vec4 *crop)
+{
+	struct matrix4 m;
+	struct gs_rect vp;
+	gs_matrix_get(&m);
+	gs_get_viewport(&vp);
+	if (fabsf(m.x.y) + fabsf(m.y.x) > 1.e-4f || m.x.x < 0.999f || m.y.y < 0.999f ||
+	    fabsf(width / m.x.x - (float)vp.cx) > 0.5f || fabsf(height / m.y.y - (float)vp.cy) > 0.5f)
+		return false;
+	vec4_set(crop, -m.t.x / m.x.x, -m.t.y / m.y.y, 0.0f, 0.0f);
+	crop->z = width - crop->x - (float)vp.cx;
+	crop->w = height - crop->y - (float)vp.cy;
+	return crop->x > -0.5f && crop->y > -0.5f && crop->z > -0.5f && crop->w > -0.5f && has_crop(crop);
+}
+
 // Crop (left, top, right, bottom in source pixels) that the source's scene item applies: its own crop plus the
-// crop OBS adds for "Crop to Bounding Box". Looks in the program scene first, then any scene.
+// crop OBS adds for "Crop to Bounding Box". Read from the render transform when possible, otherwise from the
+// item found in the program scene first, then any scene. Call from the render thread before drawing.
 bool mask_get_item_crop(obs_source_t *source, struct vec4 *crop)
 {
 	const float width = (float)obs_source_get_width(source), height = (float)obs_source_get_height(source);
+	if (crop_from_transform(width, height, crop))
+		return true;
 	struct item_search search = {obs_source_get_name(source), NULL};
 	obs_source_t *output = obs_get_output_source(0);
 	obs_source_t *program = output && obs_source_get_type(output) == OBS_SOURCE_TYPE_TRANSITION
@@ -239,5 +265,5 @@ bool mask_get_item_crop(obs_source_t *source, struct vec4 *crop)
 			add_bounds_crop(&crop->y, &crop->w, (h * mul - bounds.y) / (fabsf(scale.y) * mul), align,
 					OBS_ALIGN_TOP, OBS_ALIGN_BOTTOM, scale.y < 0.0f);
 	}
-	return crop->x > 0.0f || crop->y > 0.0f || crop->z > 0.0f || crop->w > 0.0f;
+	return has_crop(crop);
 }
