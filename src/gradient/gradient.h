@@ -29,6 +29,8 @@ extern "C" {
 #define GRADIENT_MESH_POINTS (GRADIENT_MESH_MAX * GRADIENT_MESH_MAX)
 // Free point gradients: 2 to 8 scattered color points.
 #define GRADIENT_POINTS_MAX 8
+// Number of gradient.effect parameters cached in gradient_t.
+#define GRADIENT_EFFECT_PARAMS 46
 
 enum gradient_shape {
 	GRADIENT_SHAPE_LINEAR = 1,
@@ -134,6 +136,7 @@ typedef struct gradient {
 	// Graphics resources.
 	gs_texture_t *lut_texture;
 	gs_effect_t *effect;
+	gs_eparam_t *params[GRADIENT_EFFECT_PARAMS];
 	gs_texrender_t *fill_texrender;
 	gs_vertbuffer_t *mesh_vb;
 	gs_indexbuffer_t *mesh_ib;

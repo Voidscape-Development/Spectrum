@@ -2,7 +2,6 @@
 
 #include <graphics/vec2.h>
 #include <util/bmem.h>
-#include <util/dstr.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -597,6 +596,28 @@ void gradient_apply_palette(obs_data_t *settings, const char *prefix, const uint
  * Lifetime, defaults and update
  * --------------------------------------------------------------------- */
 
+#define FNV_BASIS 1469598103934665603ull
+
+static uint64_t fnv(uint64_t hash, const void *data, size_t size)
+{
+	const uint8_t *bytes = data;
+	for (size_t i = 0; i < size; i++)
+		hash = (hash ^ bytes[i]) * 1099511628211ull;
+	return hash;
+}
+
+static void mesh_destroy_buffers(gradient_t *g)
+{
+	gs_vertexbuffer_destroy(g->mesh_vb);
+	gs_indexbuffer_destroy(g->mesh_ib);
+	gs_texture_destroy(g->mesh_tex);
+	gs_texrender_destroy(g->mesh_texrender);
+	g->mesh_vb = NULL;
+	g->mesh_ib = NULL;
+	g->mesh_tex = NULL;
+	g->mesh_texrender = NULL;
+}
+
 void gradient_init(gradient_t *g, obs_source_t *owner, const char *prefix)
 {
 	memset(g, 0, sizeof(*g));
@@ -620,24 +641,14 @@ void gradient_init(gradient_t *g, obs_source_t *owner, const char *prefix)
 void gradient_free(gradient_t *g)
 {
 	obs_enter_graphics();
-	if (g->lut_texture)
-		gs_texture_destroy(g->lut_texture);
-	if (g->effect)
-		gs_effect_destroy(g->effect);
-	if (g->fill_texrender)
-		gs_texrender_destroy(g->fill_texrender);
-	gs_vertexbuffer_destroy(g->mesh_vb);
-	gs_indexbuffer_destroy(g->mesh_ib);
-	gs_texture_destroy(g->mesh_tex);
-	gs_texrender_destroy(g->mesh_texrender);
+	gs_texture_destroy(g->lut_texture);
+	gs_effect_destroy(g->effect);
+	gs_texrender_destroy(g->fill_texrender);
+	mesh_destroy_buffers(g);
 	obs_leave_graphics();
 	g->lut_texture = NULL;
 	g->effect = NULL;
 	g->fill_texrender = NULL;
-	g->mesh_vb = NULL;
-	g->mesh_ib = NULL;
-	g->mesh_tex = NULL;
-	g->mesh_texrender = NULL;
 
 	bfree(g->lut_pending);
 	g->lut_pending = NULL;
@@ -726,10 +737,7 @@ void gradient_update(gradient_t *g, obs_data_t *settings)
 
 	// Only re-bake when the stops or blending changed: animated settings
 	// can update a source every frame.
-	uint64_t hash = 1469598103934665603ull;
-	const uint8_t *bytes = (const uint8_t *)stops;
-	for (size_t i = 0; i < sizeof(struct gradient_stop) * count; i++)
-		hash = (hash ^ bytes[i]) * 1099511628211ull;
+	uint64_t hash = fnv(FNV_BASIS, stops, sizeof(struct gradient_stop) * count);
 	hash = (hash ^ (uint64_t)interp) * 1099511628211ull;
 	hash = (hash ^ (uint64_t)count) * 1099511628211ull;
 
@@ -1131,6 +1139,52 @@ static bool ensure_lut(gradient_t *g)
 	return g->lut_texture != NULL;
 }
 
+// The parameters of gradient.effect, looked up once when it is loaded.
+enum effect_param {
+	P_LUT,
+	P_LUT_SIZE,
+	P_SIZE,
+	P_CENTER,
+	P_AXIS,
+	P_INV_RADIUS,
+	P_FOCAL,
+	P_SHAPE,
+	P_REPEAT_MODE,
+	P_OFFSET,
+	P_REPETITIONS,
+	P_TWIST,
+	P_HUE_SHIFT,
+	P_CORNER, // 4: top left, top right, bottom left, bottom right
+	P_CORNER_SPACE = P_CORNER + 4,
+	P_CORNER_SMOOTH,
+	P_MESH_DATA,
+	P_MESH_DIMS,
+	P_MESH_SMOOTH,
+	P_MESH_IMAGE,
+	P_POINT_COLOR, // GRADIENT_POINTS_MAX of each
+	P_POINT_POS = P_POINT_COLOR + GRADIENT_POINTS_MAX,
+	P_POINT_COUNT = P_POINT_POS + GRADIENT_POINTS_MAX,
+	P_POINT_POWER,
+	P_OPACITY,
+	P_GRAIN_AMOUNT,
+	P_GRAIN_SIZE,
+	P_GRAIN_SEED,
+	P_DITHER_STEP,
+	P_COUNT
+};
+
+static const char *const param_names[] = {
+	"lut",          "lut_size",     "size",         "center",       "axis",          "inv_radius",   "focal",
+	"shape",        "repeat_mode",  "offset",       "repetitions",  "twist",         "hue_shift",    "corner_tl",
+	"corner_tr",    "corner_bl",    "corner_br",    "corner_space", "corner_smooth", "mesh_data",    "mesh_dims",
+	"mesh_smooth",  "mesh_image",   "point_color0", "point_color1", "point_color2",  "point_color3", "point_color4",
+	"point_color5", "point_color6", "point_color7", "point_pos0",   "point_pos1",    "point_pos2",   "point_pos3",
+	"point_pos4",   "point_pos5",   "point_pos6",   "point_pos7",   "point_count",   "point_power",  "opacity",
+	"grain_amount", "grain_size",   "grain_seed",   "dither_step",
+};
+_Static_assert(sizeof(param_names) / sizeof(param_names[0]) == P_COUNT && P_COUNT == GRADIENT_EFFECT_PARAMS,
+	       "effect parameter tables out of sync");
+
 static bool ensure_resources(gradient_t *g)
 {
 	if (!g->effect) {
@@ -1144,27 +1198,27 @@ static bool ensure_resources(gradient_t *g)
 		bfree(path);
 		if (!g->effect)
 			return false;
+		for (int i = 0; i < P_COUNT; i++)
+			g->params[i] = gs_effect_get_param_by_name(g->effect, param_names[i]);
 	}
 	return ensure_lut(g);
 }
 
-static void set_float(gs_effect_t *e, const char *name, float v)
+// Setters that skip parameters the effect doesn't have.
+static void set_float(gs_eparam_t *p, float v)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, name);
 	if (p)
 		gs_effect_set_float(p, v);
 }
 
-static void set_int(gs_effect_t *e, const char *name, int v)
+static void set_int(gs_eparam_t *p, int v)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, name);
 	if (p)
 		gs_effect_set_int(p, v);
 }
 
-static void set_vec2(gs_effect_t *e, const char *name, float x, float y)
+static void set_vec2(gs_eparam_t *p, float x, float y)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, name);
 	if (p) {
 		struct vec2 v;
 		vec2_set(&v, x, y);
@@ -1172,14 +1226,19 @@ static void set_vec2(gs_effect_t *e, const char *name, float x, float y)
 	}
 }
 
-static void set_vec4(gs_effect_t *e, const char *name, const float c[4])
+static void set_vec4(gs_eparam_t *p, const float c[4])
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, name);
 	if (p) {
 		struct vec4 v;
 		vec4_set(&v, c[0], c[1], c[2], c[3]);
 		gs_effect_set_vec4(p, &v);
 	}
+}
+
+static void set_texture(gs_eparam_t *p, gs_texture_t *tex)
+{
+	if (p)
+		gs_effect_set_texture(p, tex);
 }
 
 /* ------------------------------------------------------------------------
@@ -1416,18 +1475,6 @@ static void mesh_fill_vertices(const struct mesh_snapshot *m, float w, float h, 
 			vec2_set(&param[(size_t)b * nu + a], us[a], vs[b]);
 }
 
-static void mesh_destroy_buffers(gradient_t *g)
-{
-	gs_vertexbuffer_destroy(g->mesh_vb);
-	gs_indexbuffer_destroy(g->mesh_ib);
-	gs_texture_destroy(g->mesh_tex);
-	gs_texrender_destroy(g->mesh_texrender);
-	g->mesh_vb = NULL;
-	g->mesh_ib = NULL;
-	g->mesh_tex = NULL;
-	g->mesh_texrender = NULL;
-}
-
 static void push_quad(uint32_t *indices, size_t *n, int nu, int a, int b)
 {
 	const uint32_t i0 = (uint32_t)(b * nu + a), i1 = i0 + 1, i2 = i0 + (uint32_t)nu, i3 = i2 + 1;
@@ -1488,6 +1535,12 @@ static enum gradient_interp blend_space(const gradient_t *g)
 	return is_lch(g->interp) ? GRADIENT_INTERP_OKLAB : g->interp;
 }
 
+// The shader's corner_space value for a blend space.
+static int space_index(enum gradient_interp space)
+{
+	return space == GRADIENT_INTERP_SRGB ? 0 : (space == GRADIENT_INTERP_LINEAR_RGB ? 1 : 2);
+}
+
 static void to_space_premul(uint32_t color, enum gradient_interp space, float out[4])
 {
 	to_space(color, space, out);
@@ -1544,14 +1597,6 @@ static bool mesh_upload_colors(gradient_t *g, const struct mesh_snapshot *m)
 	return g->mesh_tex != NULL;
 }
 
-static uint64_t fnv(uint64_t hash, const void *data, size_t size)
-{
-	const uint8_t *bytes = data;
-	for (size_t i = 0; i < size; i++)
-		hash = (hash ^ bytes[i]) * 1099511628211ull;
-	return hash;
-}
-
 // Renders the mesh colors (linear, straight alpha, float) into an image of
 // the output's size, when anything changed, and binds it. Graphics thread.
 static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
@@ -1563,11 +1608,10 @@ static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
 	if (g->mesh_vb && (g->mesh_vb_cols != m.cols || g->mesh_vb_rows != m.rows))
 		mesh_destroy_buffers(g);
 
-	uint64_t hash = 1469598103934665603ull;
-	hash = fnv(hash, &m, sizeof(m));
+	uint64_t hash = fnv(FNV_BASIS, &m, sizeof(m));
 	hash = fnv(hash, &width, sizeof(width));
 	hash = fnv(hash, &height, sizeof(height));
-	const int space = (int)blend_space(g);
+	const enum gradient_interp space = blend_space(g);
 	hash = fnv(hash, &space, sizeof(space));
 	const int smooth = g->corner_smooth ? 1 : 0;
 	hash = fnv(hash, &smooth, sizeof(smooth));
@@ -1584,13 +1628,10 @@ static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
 			g->mesh_texrender = gs_texrender_create(GS_RGBA32F, GS_ZS_NONE);
 		gs_texrender_reset(g->mesh_texrender);
 
-		gs_eparam_t *p = gs_effect_get_param_by_name(g->effect, "mesh_data");
-		if (p)
-			gs_effect_set_texture(p, g->mesh_tex);
-		set_vec2(g->effect, "mesh_dims", (float)m.cols, (float)m.rows);
-		set_float(g->effect, "mesh_smooth", (float)smooth);
-		set_int(g->effect, "corner_space",
-			space == GRADIENT_INTERP_SRGB ? 0 : (space == GRADIENT_INTERP_LINEAR_RGB ? 1 : 2));
+		set_texture(g->params[P_MESH_DATA], g->mesh_tex);
+		set_vec2(g->params[P_MESH_DIMS], (float)m.cols, (float)m.rows);
+		set_float(g->params[P_MESH_SMOOTH], (float)smooth);
+		set_int(g->params[P_CORNER_SPACE], space_index(space));
 
 		const bool previous = gs_framebuffer_srgb_enabled();
 		gs_enable_framebuffer_srgb(false);
@@ -1621,15 +1662,12 @@ static bool mesh_prepare(gradient_t *g, uint32_t width, uint32_t height)
 		g->mesh_hash = hash;
 	}
 
-	gs_eparam_t *p = gs_effect_get_param_by_name(g->effect, "mesh_image");
-	if (p)
-		gs_effect_set_texture(p, gs_texrender_get_texture(g->mesh_texrender));
+	set_texture(g->params[P_MESH_IMAGE], gs_texrender_get_texture(g->mesh_texrender));
 	return true;
 }
 
 static void points_set_params(gradient_t *g, float w, float h)
 {
-	gs_effect_t *e = g->effect;
 	int count;
 	uint32_t colors[GRADIENT_POINTS_MAX];
 	float pos[GRADIENT_POINTS_MAX][2];
@@ -1641,7 +1679,6 @@ static void points_set_params(gradient_t *g, float w, float h)
 
 	const enum gradient_interp space = blend_space(g);
 	const float amount = g->drift_amount * 0.12f;
-	char name[32];
 	for (int i = 0; i < GRADIENT_POINTS_MAX; i++) {
 		float c[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 		float x = 0.0f, y = 0.0f;
@@ -1654,16 +1691,14 @@ static void points_set_params(gradient_t *g, float w, float h)
 				y += amount * drift_wave(100 + i, 1, g->time_drift);
 			}
 		}
-		snprintf(name, sizeof(name), "point_color%d", i);
-		set_vec4(e, name, c);
-		snprintf(name, sizeof(name), "point_pos%d", i);
-		set_vec2(e, name, x * w, y * h);
+		set_vec4(g->params[P_POINT_COLOR + i], c);
+		set_vec2(g->params[P_POINT_POS + i], x * w, y * h);
 	}
-	set_int(e, "point_count", count);
+	set_int(g->params[P_POINT_COUNT], count);
 	// Softness sets the falloff of the inverse distance weights: high
 	// powers give nearly flat cells, low ones wide, soft blends.
 	const float hard = 1.0f - g->point_softness;
-	set_float(e, "point_power", 2.0f + 6.0f * hard * hard);
+	set_float(g->params[P_POINT_POWER], 2.0f + 6.0f * hard * hard);
 }
 
 static float farthest_corner(float cx, float cy, float w, float h)
@@ -1674,50 +1709,37 @@ static float farthest_corner(float cx, float cy, float w, float h)
 
 static void set_params(gradient_t *g, uint32_t width, uint32_t height, float dither_step)
 {
-	gs_effect_t *e = g->effect;
+	gs_eparam_t **p = g->params;
 	const float w = (float)width, h = (float)height;
 	const float cx = g->center_x * w, cy = g->center_y * h;
 	const float angle = g->angle + g->time_rotate;
 	const float ca = cosf(angle), sa = sinf(angle);
 	const float sqrt_aspect = sqrtf(g->aspect);
 
-	float inv_rx = 1.0f, inv_ry = 1.0f;
+	// Radii of the shapes that the aspect setting stretches (0: none).
+	float inv_rx = 1.0f, inv_ry = 1.0f, rx = 0.0f, ry = 0.0f, k;
 	switch (g->shape) {
-	case GRADIENT_SHAPE_LINEAR: {
-		const float len = fmaxf((fabsf(w * ca) + fabsf(h * sa)) * g->scale, 1e-3f);
-		inv_rx = inv_ry = 1.0f / len;
+	case GRADIENT_SHAPE_LINEAR:
+	case GRADIENT_SHAPE_REFLECTED:
+		inv_rx = inv_ry = (g->shape == GRADIENT_SHAPE_REFLECTED ? 2.0f : 1.0f) /
+				  fmaxf((fabsf(w * ca) + fabsf(h * sa)) * g->scale, 1e-3f);
+		break;
+	case GRADIENT_SHAPE_RADIAL:
+		rx = ry = fmaxf(farthest_corner(cx, cy, w, h) * g->scale, 1e-3f);
+		break;
+	case GRADIENT_SHAPE_ELLIPTICAL:
+	case GRADIENT_SHAPE_DIAMOND:
+		k = g->shape == GRADIENT_SHAPE_DIAMOND ? 2.0f : (float)M_SQRT2;
+		rx = fmaxf(fmaxf(cx, w - cx) * k * g->scale, 1e-3f);
+		ry = fmaxf(fmaxf(cy, h - cy) * k * g->scale, 1e-3f);
+		break;
+	default:
+		inv_rx = inv_ry = 1.0f / fmaxf(farthest_corner(cx, cy, w, h), 1e-3f);
 		break;
 	}
-	case GRADIENT_SHAPE_REFLECTED: {
-		const float len = fmaxf((fabsf(w * ca) + fabsf(h * sa)) * g->scale, 1e-3f);
-		inv_rx = inv_ry = 2.0f / len;
-		break;
-	}
-	case GRADIENT_SHAPE_RADIAL: {
-		const float r = fmaxf(farthest_corner(cx, cy, w, h) * g->scale, 1e-3f);
-		inv_rx = 1.0f / (r * sqrt_aspect);
-		inv_ry = sqrt_aspect / r;
-		break;
-	}
-	case GRADIENT_SHAPE_ELLIPTICAL: {
-		const float rx = fmaxf(fmaxf(cx, w - cx) * (float)M_SQRT2 * g->scale, 1e-3f);
-		const float ry = fmaxf(fmaxf(cy, h - cy) * (float)M_SQRT2 * g->scale, 1e-3f);
+	if (rx > 0.0f) {
 		inv_rx = 1.0f / (rx * sqrt_aspect);
 		inv_ry = sqrt_aspect / ry;
-		break;
-	}
-	case GRADIENT_SHAPE_DIAMOND: {
-		const float rx = fmaxf(2.0f * fmaxf(cx, w - cx) * g->scale, 1e-3f);
-		const float ry = fmaxf(2.0f * fmaxf(cy, h - cy) * g->scale, 1e-3f);
-		inv_rx = 1.0f / (rx * sqrt_aspect);
-		inv_ry = sqrt_aspect / ry;
-		break;
-	}
-	default: {
-		const float r = fmaxf(farthest_corner(cx, cy, w, h), 1e-3f);
-		inv_rx = inv_ry = 1.0f / r;
-		break;
-	}
 	}
 
 	// Keep the focal point strictly inside the circle.
@@ -1728,58 +1750,46 @@ static void set_params(gradient_t *g, uint32_t width, uint32_t height, float dit
 		fy *= 0.95f / fl;
 	}
 
-	set_vec2(e, "size", w, h);
-	set_vec2(e, "center", cx, cy);
-	set_vec2(e, "axis", ca, sa);
-	set_vec2(e, "inv_radius", inv_rx, inv_ry);
-	set_vec2(e, "focal", fx, fy);
-	set_int(e, "shape", (int)g->shape);
+	set_vec2(p[P_SIZE], w, h);
+	set_vec2(p[P_CENTER], cx, cy);
+	set_vec2(p[P_AXIS], ca, sa);
+	set_vec2(p[P_INV_RADIUS], inv_rx, inv_ry);
+	set_vec2(p[P_FOCAL], fx, fy);
+	set_int(p[P_SHAPE], (int)g->shape);
 	// Conic and spiral wrap around by nature: never pad them.
 	int repeat = (int)g->repeat;
 	if ((g->shape == GRADIENT_SHAPE_CONIC || g->shape == GRADIENT_SHAPE_SPIRAL) && g->repeat == GRADIENT_REPEAT_PAD)
 		repeat = GRADIENT_REPEAT_REPEAT;
-	set_int(e, "repeat_mode", repeat);
-	set_float(e, "offset", g->offset + g->time_scroll);
-	set_float(e, "repetitions", (float)g->repetitions);
-	set_float(e, "twist", g->twist);
-	set_float(e, "hue_shift", (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
-	set_float(e, "lut_size", (float)GRADIENT_LUT_SIZE);
-	set_float(e, "opacity", g->opacity);
-	set_float(e, "grain_amount", g->grain_amount * 0.2f);
-	set_float(e, "grain_size", g->grain_size);
-	set_float(e, "grain_seed", g->grain_seed);
-	set_float(e, "dither_step", g->dither ? dither_step : 0.0f);
+	set_int(p[P_REPEAT_MODE], repeat);
+	set_float(p[P_OFFSET], g->offset + g->time_scroll);
+	set_float(p[P_REPETITIONS], (float)g->repetitions);
+	set_float(p[P_TWIST], g->twist);
+	set_float(p[P_HUE_SHIFT], (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
+	set_float(p[P_LUT_SIZE], (float)GRADIENT_LUT_SIZE);
+	set_float(p[P_OPACITY], g->opacity);
+	set_float(p[P_GRAIN_AMOUNT], g->grain_amount * 0.2f);
+	set_float(p[P_GRAIN_SIZE], g->grain_size);
+	set_float(p[P_GRAIN_SEED], g->grain_seed);
+	set_float(p[P_DITHER_STEP], g->dither ? dither_step : 0.0f);
 
-	// Corner colors, premultiplied in the interpolation space. The OkLCh
-	// modes blend corners in Oklab (a hue path between four colors is
-	// not well defined).
-	enum gradient_interp corner_interp = blend_space(g);
-	int corner_space =
-		corner_interp == GRADIENT_INTERP_SRGB ? 0 : (corner_interp == GRADIENT_INTERP_LINEAR_RGB ? 1 : 2);
-	set_int(e, "corner_space", corner_space);
-	set_float(e, "corner_smooth", g->corner_smooth ? 1.0f : 0.0f);
-	static const char *corner_names[4] = {"corner_tl", "corner_tr", "corner_bl", "corner_br"};
+	// Corner colors, premultiplied in the interpolation space.
+	const enum gradient_interp corner_interp = blend_space(g);
+	set_int(p[P_CORNER_SPACE], space_index(corner_interp));
+	set_float(p[P_CORNER_SMOOTH], g->corner_smooth ? 1.0f : 0.0f);
 	for (int i = 0; i < 4; i++) {
 		float c[4];
-		to_space(g->corners[i], corner_interp, c);
-		c[0] *= c[3];
-		c[1] *= c[3];
-		c[2] *= c[3];
-		set_vec4(e, corner_names[i], c);
+		to_space_premul(g->corners[i], corner_interp, c);
+		set_vec4(p[P_CORNER + i], c);
 	}
-
-	gs_eparam_t *p = gs_effect_get_param_by_name(e, "lut");
-	if (p)
-		gs_effect_set_texture(p, g->lut_texture);
+	set_texture(p[P_LUT], g->lut_texture);
 
 	// Every uniform must be set, whichever shape is drawn. The mesh ones
 	// are set again by mesh_prepare.
 	points_set_params(g, w, h);
-	set_vec2(e, "mesh_dims", 2.0f, 2.0f);
-	set_float(e, "mesh_smooth", 0.0f);
-	gs_eparam_t *image = gs_effect_get_param_by_name(e, "mesh_image");
-	if (image && g->mesh_texrender)
-		gs_effect_set_texture(image, gs_texrender_get_texture(g->mesh_texrender));
+	set_vec2(p[P_MESH_DIMS], 2.0f, 2.0f);
+	set_float(p[P_MESH_SMOOTH], 0.0f);
+	if (g->mesh_texrender)
+		set_texture(p[P_MESH_IMAGE], gs_texrender_get_texture(g->mesh_texrender));
 }
 
 // The size of one quantisation step of the current render target, in
@@ -1867,12 +1877,11 @@ bool gradient_bind_lut(gradient_t *g, gs_effect_t *effect)
 {
 	if (!ensure_lut(g))
 		return false;
-	gs_eparam_t *p = gs_effect_get_param_by_name(effect, "gradient_lut");
-	if (p)
-		gs_effect_set_texture(p, g->lut_texture);
-	set_float(effect, "gradient_lut_size", (float)GRADIENT_LUT_SIZE);
-	set_float(effect, "gradient_offset", g->offset + g->time_scroll);
-	set_float(effect, "gradient_repeat", (float)g->repeat);
-	set_float(effect, "gradient_hue", (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
+	set_texture(gs_effect_get_param_by_name(effect, "gradient_lut"), g->lut_texture);
+	set_float(gs_effect_get_param_by_name(effect, "gradient_lut_size"), (float)GRADIENT_LUT_SIZE);
+	set_float(gs_effect_get_param_by_name(effect, "gradient_offset"), g->offset + g->time_scroll);
+	set_float(gs_effect_get_param_by_name(effect, "gradient_repeat"), (float)g->repeat);
+	set_float(gs_effect_get_param_by_name(effect, "gradient_hue"),
+		  (float)((g->hue_shift + g->time_hue) * M_PI / 180.0));
 	return true;
 }
