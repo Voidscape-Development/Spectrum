@@ -15,6 +15,7 @@
 // rendered, and reset when the source changes size.
 
 #include "../common/fx-filter.h"
+#include "../common/obs-utils.h"
 
 #include <graphics/vec4.h>
 #include <util/threading.h>
@@ -57,7 +58,6 @@ struct time_data {
 	uint32_t width, height;
 	bool pending; // a tick happened since the last processed frame
 	float idle;
-	int mode;
 
 	volatile bool frozen;
 	obs_hotkey_id hotkey;
@@ -98,14 +98,6 @@ static void free_all(struct time_data *d)
 static bool has_resources(struct time_data *d)
 {
 	return d->width != 0 || d->scratch || d->hold || d->out || d->fb[0] || d->fb[1] || d->ring_size;
-}
-
-static gs_texrender_t *ensure_tr(gs_texrender_t **tr, enum gs_color_format format)
-{
-	if (!*tr)
-		*tr = gs_texrender_create(format, GS_ZS_NONE);
-	gs_texrender_reset(*tr);
-	return *tr;
 }
 
 // The most frames the ring may hold at this size.
@@ -177,12 +169,6 @@ static void time_create_hook(fx_filter_t *fx, obs_data_t *settings)
 					       obs_module_text("TimeFx.FreezeHotkey"), freeze_hotkey, fx);
 }
 
-static void time_update_hook(fx_filter_t *fx, obs_data_t *settings)
-{
-	struct time_data *d = fx->user;
-	d->mode = (int)obs_data_get_int(settings, "tf_mode");
-}
-
 static void time_tick_hook(fx_filter_t *fx, float seconds)
 {
 	struct time_data *d = fx->user;
@@ -212,7 +198,6 @@ static const struct fx_filter_def time_def = {
 	.effect_file = "shaders/fx/time-fx.effect",
 	.dither_key = "tf_dither",
 	.create = time_create_hook,
-	.update = time_update_hook,
 	.tick = time_tick_hook,
 	.destroy = time_destroy_hook,
 };
@@ -231,7 +216,7 @@ static void clear_target(void)
 // Renders the filter input into tr (8-bit sRGB, straight alpha).
 static gs_texture_t *capture_input(fx_filter_t *fx, gs_texrender_t **tr, uint32_t w, uint32_t h)
 {
-	ensure_tr(tr, GS_RGBA);
+	*tr = create_or_reset_texrender(*tr, GS_RGBA);
 	bool ok = false;
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
@@ -258,7 +243,7 @@ static void set_frame(gs_effect_t *effect, const char *name, gs_texture_t *tex)
 // Begins drawing into a float target (cleared), w x h.
 static bool begin_float(gs_texrender_t **tr, uint32_t w, uint32_t h)
 {
-	ensure_tr(tr, GS_RGBA16F);
+	*tr = create_or_reset_texrender(*tr, GS_RGBA16F);
 	if (!gs_texrender_begin(*tr, w, h))
 		return false;
 	clear_target();
@@ -452,10 +437,8 @@ static void process_frame(fx_filter_t *fx, struct time_data *d, gs_effect_t *eff
 {
 	const int mode = (int)obs_data_get_int(s, "tf_mode");
 	int needed = ring_needed(s, mode);
-	if (needed > 0) {
-		const int cap = ring_cap(w, h);
-		needed = needed < 1 ? 1 : (needed > cap ? cap : needed);
-	}
+	if (needed > ring_cap(w, h))
+		needed = ring_cap(w, h);
 	if (needed != d->ring_size) {
 		free_ring(d);
 		d->ring_size = needed;
