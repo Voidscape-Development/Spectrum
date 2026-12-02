@@ -1,9 +1,9 @@
 #include "fx-filter.h"
+#include "obs-utils.h"
 
 #include <graphics/vec2.h>
 #include <graphics/vec4.h>
 #include <util/bmem.h>
-#include <util/darray.h>
 
 #include <math.h>
 #include <string.h>
@@ -315,6 +315,32 @@ void fx_filter_set_common(fx_filter_t *fx, gs_effect_t *e, obs_data_t *settings,
 	bind_settings(e, settings, to, t);
 	if (fx->def->set_params)
 		fx->def->set_params(fx, e, settings, to, t, w, h);
+}
+
+gs_texture_t *fx_render_source(obs_source_t *source, gs_texrender_t **texrender, uint32_t *w, uint32_t *h)
+{
+	*w = obs_source_get_width(source);
+	*h = obs_source_get_height(source);
+	if (!*w || !*h)
+		return NULL;
+	*texrender = create_or_reset_texrender(*texrender, GS_RGBA16F);
+	gs_texture_t *tex = NULL;
+	gs_blend_state_push();
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	const bool previous = gs_framebuffer_srgb_enabled();
+	gs_enable_framebuffer_srgb(false);
+	if (gs_texrender_begin_with_color_space(*texrender, *w, *h, GS_CS_SRGB_16F)) {
+		struct vec4 clear_color;
+		vec4_zero(&clear_color);
+		gs_clear(GS_CLEAR_COLOR, &clear_color, 0.0f, 0);
+		gs_ortho(0.0f, (float)*w, 0.0f, (float)*h, -100.0f, 100.0f);
+		obs_source_video_render(source);
+		gs_texrender_end(*texrender);
+		tex = gs_texrender_get_texture(*texrender);
+	}
+	gs_enable_framebuffer_srgb(previous);
+	gs_blend_state_pop();
+	return tex;
 }
 
 void fx_cb_render(void *data, gs_effect_t *effect)

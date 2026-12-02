@@ -70,6 +70,12 @@ bool fx_filter_ensure_effect(fx_filter_t *fx);
 void fx_filter_set_common(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, obs_data_t *to, float t,
 			  uint32_t width, uint32_t height, bool linear, float pad);
 
+// Renders a source into *texrender (created once and reused) in float:
+// linear light, premultiplied alpha as OBS composites, so smooth layers,
+// masks and maps don't step in 1/255 increments. Sets its size; NULL if it
+// has none.
+gs_texture_t *fx_render_source(obs_source_t *source, gs_texrender_t **texrender, uint32_t *w, uint32_t *h);
+
 // A new reference to the current settings snapshot (release it).
 obs_data_t *fx_filter_settings(fx_filter_t *fx);
 

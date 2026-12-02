@@ -118,35 +118,6 @@ static void composite_destroy_hook(fx_filter_t *fx)
 	bfree(d);
 }
 
-// Renders a source in float (linear light, premultiplied alpha, as OBS
-// composites), so smooth layers and masks don't step in 1/255 increments.
-static gs_texture_t *render_layer(obs_source_t *source, gs_texrender_t **texrender, uint32_t *w, uint32_t *h)
-{
-	const uint32_t width = obs_source_get_width(source);
-	const uint32_t height = obs_source_get_height(source);
-	if (!width || !height)
-		return NULL;
-	if (!*texrender)
-		*texrender = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
-	gs_texrender_reset(*texrender);
-	gs_blend_state_push();
-	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-	bool ok = false;
-	if (gs_texrender_begin_with_color_space(*texrender, width, height, GS_CS_SRGB_16F)) {
-		struct vec4 clear_color;
-		vec4_zero(&clear_color);
-		gs_clear(GS_CLEAR_COLOR, &clear_color, 0.0f, 0);
-		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
-		obs_source_video_render(source);
-		gs_texrender_end(*texrender);
-		ok = true;
-	}
-	gs_blend_state_pop();
-	*w = width;
-	*h = height;
-	return ok ? gs_texrender_get_texture(*texrender) : NULL;
-}
-
 // A referenced source's texture, unless it would render this filter again.
 static gs_texture_t *render_ref(fx_filter_t *fx, struct source_ref *ref, gs_texrender_t **texrender, uint32_t *w,
 				uint32_t *h)
@@ -154,7 +125,7 @@ static gs_texture_t *render_ref(fx_filter_t *fx, struct source_ref *ref, gs_texr
 	gs_texture_t *tex = NULL;
 	obs_source_t *source = source_ref_get(ref);
 	if (source && !ref->cycle && !is_self_reference(fx->context, source))
-		tex = render_layer(source, texrender, w, h);
+		tex = fx_render_source(source, texrender, w, h);
 	obs_source_release(source);
 	return tex;
 }
@@ -173,7 +144,7 @@ static void composite_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_
 		obs_source_t *image = obs_source_get_ref(d->image);
 		pthread_mutex_unlock(&d->image_mutex);
 		if (image)
-			layer = render_layer(image, &d->layer_texrender, &lw, &lh);
+			layer = fx_render_source(image, &d->layer_texrender, &lw, &lh);
 		obs_source_release(image);
 	} else {
 		layer = render_ref(fx, &d->layer_ref, &d->layer_texrender, &lw, &lh);
