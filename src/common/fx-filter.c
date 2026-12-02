@@ -142,30 +142,29 @@ static void bind_settings(gs_effect_t *effect, obs_data_t *from, obs_data_t *to,
 			}
 			continue;
 		}
-		const enum obs_data_number_type num = obs_data_item_numtype(item);
-		obs_data_item_release(&item);
+		// Ints and bools switch half way through a Move Transition.
+		const bool second = to && t >= 0.5f;
 
 		switch (info.type) {
 		case GS_SHADER_PARAM_FLOAT: {
-			const float v = fx_lerp_setting(from, to, t, info.name);
-			gs_effect_set_float(param, v);
+			const float a = (float)obs_data_item_get_double(item);
+			const float b = to && t > 0.0f ? (float)obs_data_get_double(to, info.name) : a;
+			gs_effect_set_float(param, a + (b - a) * t);
 			break;
 		}
-		case GS_SHADER_PARAM_INT: {
-			obs_data_t *src = (to && t >= 0.5f) ? to : from;
-			gs_effect_set_int(param, (int)obs_data_get_int(src, info.name));
+		case GS_SHADER_PARAM_INT:
+			gs_effect_set_int(param, (int)(second ? obs_data_get_int(to, info.name)
+							      : obs_data_item_get_int(item)));
 			break;
-		}
-		case GS_SHADER_PARAM_BOOL: {
-			obs_data_t *src = (to && t >= 0.5f) ? to : from;
-			gs_effect_set_bool(param, obs_data_get_bool(src, info.name));
+		case GS_SHADER_PARAM_BOOL:
+			gs_effect_set_bool(param,
+					   second ? obs_data_get_bool(to, info.name) : obs_data_item_get_bool(item));
 			break;
-		}
 		case GS_SHADER_PARAM_VEC4: {
-			if (num != OBS_DATA_NUM_INT)
+			if (obs_data_item_numtype(item) != OBS_DATA_NUM_INT)
 				break;
 			struct vec4 a;
-			color_to_vec4((uint32_t)obs_data_get_int(from, info.name), &a);
+			color_to_vec4((uint32_t)obs_data_item_get_int(item), &a);
 			if (to && t > 0.0f) {
 				struct vec4 b;
 				color_to_vec4((uint32_t)obs_data_get_int(to, info.name), &b);
@@ -180,6 +179,7 @@ static void bind_settings(gs_effect_t *effect, obs_data_t *from, obs_data_t *to,
 		default:
 			break;
 		}
+		obs_data_item_release(&item);
 	}
 }
 
