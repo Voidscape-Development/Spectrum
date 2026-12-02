@@ -3,27 +3,28 @@
 
 void alpha_blur_load(alpha_blur_data_t *data)
 {
-	gs_effect_t *e = load_shader_effect(data->effect_alpha_blur, "/shaders/stroke/alpha_blur_1d.effect");
-	data->effect_alpha_blur = e;
-	data->param_blur_image = e ? gs_effect_get_param_by_name(e, "image") : NULL;
-	data->param_blur_radius = e ? gs_effect_get_param_by_name(e, "radius") : NULL;
-	data->param_blur_texel_step = e ? gs_effect_get_param_by_name(e, "texel_step") : NULL;
-
-	e = load_shader_effect(data->effect_dual_kawase_downsample, "/shaders/stroke/dual_kawase_down_sample.effect");
-	data->effect_dual_kawase_downsample = e;
-	data->param_downsample_image = e ? gs_effect_get_param_by_name(e, "image") : NULL;
-	data->param_downsample_texel_step = e ? gs_effect_get_param_by_name(e, "texel_step") : NULL;
-
-	e = load_shader_effect(data->effect_dual_kawase_upsample, "/shaders/stroke/dual_kawase_up_sample.effect");
-	data->effect_dual_kawase_upsample = e;
-	data->param_upsample_image = e ? gs_effect_get_param_by_name(e, "image") : NULL;
-	data->param_upsample_texel_step = e ? gs_effect_get_param_by_name(e, "texel_step") : NULL;
-
-	e = load_shader_effect(data->effect_dual_kawase_mix, "/shaders/stroke/mix.effect");
-	data->effect_dual_kawase_mix = e;
-	data->param_mix_image = e ? gs_effect_get_param_by_name(e, "image") : NULL;
-	data->param_mix_image2 = e ? gs_effect_get_param_by_name(e, "image2") : NULL;
-	data->param_mix_ratio = e ? gs_effect_get_param_by_name(e, "ratio") : NULL;
+	const struct effect_param_binding blur[] = {
+		EFFECT_PARAM("image", data->param_blur_image),
+		EFFECT_PARAM("radius", data->param_blur_radius),
+		EFFECT_PARAM("texel_step", data->param_blur_texel_step),
+	};
+	LOAD_EFFECT(&data->effect_alpha_blur, "/shaders/stroke/alpha_blur_1d.effect", blur);
+	const struct effect_param_binding down[] = {
+		EFFECT_PARAM("image", data->param_downsample_image),
+		EFFECT_PARAM("texel_step", data->param_downsample_texel_step),
+	};
+	LOAD_EFFECT(&data->effect_dual_kawase_downsample, "/shaders/stroke/dual_kawase_down_sample.effect", down);
+	const struct effect_param_binding up[] = {
+		EFFECT_PARAM("image", data->param_upsample_image),
+		EFFECT_PARAM("texel_step", data->param_upsample_texel_step),
+	};
+	LOAD_EFFECT(&data->effect_dual_kawase_upsample, "/shaders/stroke/dual_kawase_up_sample.effect", up);
+	const struct effect_param_binding mix[] = {
+		EFFECT_PARAM("image", data->param_mix_image),
+		EFFECT_PARAM("image2", data->param_mix_image2),
+		EFFECT_PARAM("ratio", data->param_mix_ratio),
+	};
+	LOAD_EFFECT(&data->effect_dual_kawase_mix, "/shaders/stroke/mix.effect", mix);
 }
 
 void alpha_blur_destroy(alpha_blur_data_t *data)
