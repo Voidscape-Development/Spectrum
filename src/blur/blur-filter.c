@@ -768,6 +768,58 @@ gs_texture_t *blend_composite(gs_texture_t *texture, blur_filter_data_t *data)
 	return texture;
 }
 
+void blur_passthrough(blur_filter_data_t *data, gs_texture_t *texture)
+{
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+	texrender_set_texture(texture, data->output_texrender);
+}
+
+gs_texture_t *blur_draw(blur_filter_data_t *data, gs_effect_t *effect, gs_texture_t *texture, gs_texrender_t **target)
+{
+	*target = create_or_reset_texrender(*target, data->color_format);
+
+	bool rendered = false;
+	set_blending_parameters();
+	if (gs_texrender_begin(*target, data->width, data->height)) {
+		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
+		while (gs_effect_loop(effect, "Draw"))
+			gs_draw_sprite(texture, 0, data->width, data->height);
+		gs_texrender_end(*target);
+		rendered = true;
+	}
+	gs_blend_state_pop();
+
+	return rendered ? gs_texrender_get_texture(*target) : NULL;
+}
+
+blur_filter_data_t *blur_move_peer(blur_filter_data_t *data, bool same_type, float *t, float *fade)
+{
+	*t = 0.0f;
+	*fade = 1.0f;
+	if (!move_get_transition_filter)
+		return NULL;
+	obs_source_t *filter_to = NULL;
+	const float f = move_get_transition_filter(data->context, &filter_to);
+	if (f <= 0.0f)
+		return NULL;
+
+	if (filter_to) {
+		// Only another blur filter's data may be read as ours.
+		blur_filter_data_t *data_to = NULL;
+		if (strcmp(obs_source_get_unversioned_id(filter_to), obs_source_get_unversioned_id(data->context)) == 0)
+			data_to = obs_obj_get_data(filter_to);
+		if (data_to && data_to->blur_algorithm == data->blur_algorithm &&
+		    (!same_type || data_to->blur_type == data->blur_type)) {
+			*t = f;
+			return data_to;
+		}
+		*fade = f > 0.5f ? 1.0f - (f - 0.5f) * 2.0f : 1.0f - f * 2.0f;
+	} else {
+		*fade = 1.0f - f;
+	}
+	return NULL;
+}
+
 /* ------------------------------------------------------------------------
  * Effect masks
  * --------------------------------------------------------------------- */
@@ -1177,8 +1229,6 @@ static obs_properties_t *blur_filter_properties(void *data)
 				  GRADIENT_CHANNEL_LUMINANCE);
 	obs_property_list_add_int(vector_channel, obs_module_text(GRADIENT_CHANNEL_SATURATION_LABEL),
 				  GRADIENT_CHANNEL_SATURATION);
-
-	obs_property_set_modified_callback2(vector_channel, vector_channel_modified, data);
 
 	obs_property_t *vector_gradient_type = obs_properties_add_list(
 		vector_blur, "vector_gradient_type", obs_module_text("BlurFilter.VectorBlur.GradientType"),
@@ -1929,6 +1979,7 @@ static void blur_filter_video_tick(void *data, float seconds)
 static void clear_blur_params(blur_filter_data_t *filter)
 {
 	gs_eparam_t **params[] = {
+		&filter->param_image,
 		&filter->param_uv_size,
 		&filter->param_radius,
 		&filter->param_texel_step,
@@ -1943,7 +1994,6 @@ static void clear_blur_params(blur_filter_data_t *filter)
 		&filter->param_inactive_radius,
 		&filter->param_pixel_size,
 		&filter->param_pixel_center,
-		&filter->param_pixel_rot,
 		&filter->param_pixel_cos_theta,
 		&filter->param_pixel_sin_theta,
 		&filter->param_pixel_cos_rtheta,
@@ -1953,7 +2003,6 @@ static void clear_blur_params(blur_filter_data_t *filter)
 		&filter->param_focus_width,
 		&filter->param_focus_center,
 		&filter->param_focus_angle,
-		&filter->param_temporal_image,
 		&filter->param_temporal_prior_image,
 		&filter->param_temporal_current_weight,
 		&filter->param_temporal_clear_threshold,

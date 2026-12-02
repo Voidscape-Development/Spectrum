@@ -13,5 +13,3 @@ extern void gaussian_setup_callbacks(blur_filter_data_t *data);
 extern void render_video_gaussian(blur_filter_data_t *data);
 extern void load_effect_gaussian(blur_filter_data_t *filter);
 extern void update_gaussian(blur_filter_data_t *data);
-
-extern bool vector_channel_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings);

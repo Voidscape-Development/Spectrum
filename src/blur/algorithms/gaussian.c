@@ -1,19 +1,7 @@
 #include "gaussian.h"
 #include "dual_kawase.h"
+#include <stdio.h>
 
-static void gaussian_area_blur(blur_filter_data_t *data);
-static void gaussian_directional_blur(blur_filter_data_t *data);
-static void gaussian_zoom_blur(blur_filter_data_t *data);
-static void gaussian_motion_blur(blur_filter_data_t *data);
-static void gaussian_vector_blur(blur_filter_data_t *data);
-static bool gaussian_vector_gradient(blur_filter_data_t *data);
-static bool gaussian_vector_smooth_gradient(blur_filter_data_t *data);
-static void gaussian_vector_apply_blur(blur_filter_data_t *data);
-
-static void load_1d_gaussian_effect(blur_filter_data_t *filter);
-static void load_motion_gaussian_effect(blur_filter_data_t *filter);
-static void load_radial_gaussian_effect(blur_filter_data_t *filter);
-static void load_vector_gaussian_effect(blur_filter_data_t *filter);
 static void load_gradient_effect(blur_filter_data_t *filter);
 static void sample_kernel(float radius, blur_filter_data_t *filter);
 
@@ -35,6 +23,14 @@ void gaussian_setup_callbacks(blur_filter_data_t *data)
 	data->update = update_gaussian;
 }
 
+// Which sampling function the gradient shader is built with.
+static const char *gradient_sample_function(int channel)
+{
+	return channel == GRADIENT_CHANNEL_LUMINANCE    ? "luminance"
+	       : channel == GRADIENT_CHANNEL_SATURATION ? "saturation"
+							: "sample_channel";
+}
+
 void update_gaussian(blur_filter_data_t *data)
 {
 	// One kernel is shared by every gaussian blur type, so sample it from
@@ -45,399 +41,77 @@ void update_gaussian(blur_filter_data_t *data)
 		data->kernel_radius_last = radius;
 		sample_kernel(radius, data);
 	}
+
+	// The gradient shader is specialized for the vector channel.
+	if (data->blur_type == TYPE_VECTOR &&
+	    gradient_sample_function(data->vector_blur_channel) != data->gradient_sample_fn)
+		load_gradient_effect(data);
 }
 
-void render_video_gaussian(blur_filter_data_t *data)
+// Binds the sampled kernel: weight/offset arrays on Direct3D, the kernel
+// texture elsewhere (see sample_kernel).
+static void gaussian_set_kernel(blur_filter_data_t *data)
 {
-	switch (data->blur_type) {
-	case TYPE_AREA:
-		gaussian_area_blur(data);
-		break;
-	case TYPE_DIRECTIONAL:
-		gaussian_directional_blur(data);
-		break;
-	case TYPE_ZOOM:
-		gaussian_zoom_blur(data);
-		break;
-	case TYPE_MOTION:
-		gaussian_motion_blur(data);
-		break;
-	case TYPE_VECTOR:
-		gaussian_vector_blur(data);
-		break;
-	}
-}
-
-void load_effect_gaussian(blur_filter_data_t *filter)
-{
-	switch (filter->blur_type) {
-	case TYPE_AREA:
-		load_1d_gaussian_effect(filter);
-		break;
-	case TYPE_DIRECTIONAL:
-		load_1d_gaussian_effect(filter);
-		break;
-	case TYPE_ZOOM:
-		load_radial_gaussian_effect(filter);
-		break;
-	case TYPE_MOTION:
-		load_motion_gaussian_effect(filter);
-		break;
-	case TYPE_VECTOR:
-		load_vector_gaussian_effect(filter);
-		load_gradient_effect(filter);
-		blur_load_effect_dual_kawase(filter);
-		break;
-	}
-}
-
-bool vector_channel_modified(void *data, obs_properties_t *props, obs_property_t *p, obs_data_t *settings)
-{
-	UNUSED_PARAMETER(props);
-	UNUSED_PARAMETER(p);
-	int channel = (int)obs_data_get_int(settings, "vector_blur_channel");
-	blur_filter_data_t *filter = data;
-	filter->vector_blur_channel = channel;
-	if (filter->blur_algorithm == ALGO_GAUSSIAN && filter->blur_type == TYPE_VECTOR) {
-		load_gradient_effect(filter);
-	}
-	return false;
-}
-
-/*
- *  Performs an area blur using the gaussian kernel. Blur is
- *  equal in both x and y directions.
- */
-static void gaussian_area_blur(blur_filter_data_t *data)
-{
-	gs_effect_t *effect = data->effect;
-	gs_texture_t *texture = gs_texrender_get_texture(data->input_texrender);
-
-	if (!effect || !texture) {
-		return;
-	}
-
-	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-		texrender_set_texture(texture, data->output_texrender);
-		return;
-	}
-
-	texture = blend_composite(texture, data);
-
-	data->render2 = create_or_reset_texrender(data->render2, data->color_format);
-
-	// 1. First pass- apply 1D blur kernel to horizontal dir.
-	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
-
-	switch (data->device_type) {
-	case GS_DEVICE_DIRECT3D_11:
-		if (data->param_weight) {
+	if (data->device_type == GS_DEVICE_DIRECT3D_11) {
+		if (data->param_weight)
 			gs_effect_set_val(data->param_weight, data->kernel.array, data->kernel.num * sizeof(float));
-		}
-		if (data->param_offset) {
+		if (data->param_offset)
 			gs_effect_set_val(data->param_offset, data->offset.array, data->offset.num * sizeof(float));
-		}
-		break;
-	case GS_DEVICE_OPENGL:
-		if (data->param_kernel_texture) {
-			gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
-		}
-	}
-
-	const int k_size = (int)data->kernel_size;
-	if (data->param_kernel_size) {
-		gs_effect_set_int(data->param_kernel_size, k_size);
-	}
-
-	struct vec2 texel_step;
-	texel_step.x = 1.0f / data->width;
-	texel_step.y = 0.0f;
-	if (data->param_texel_step) {
-		gs_effect_set_vec2(data->param_texel_step, &texel_step);
-	}
-
-	set_blending_parameters();
-
-	if (gs_texrender_begin(data->render2, data->width, data->height)) {
-		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, "Draw"))
-			gs_draw_sprite(texture, 0, data->width, data->height);
-		gs_texrender_end(data->render2);
-	}
-
-	// 2. Save texture from first pass in variable "texture"
-	texture = gs_texrender_get_texture(data->render2);
-
-	// 3. Second Pass- Apply 1D blur kernel vertically.
-	image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
-
-	if (data->device_type == GS_DEVICE_OPENGL && data->param_kernel_texture) {
+	} else if (data->param_kernel_texture) {
 		gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
 	}
-
-	texel_step.x = 0.0f;
-	texel_step.y = 1.0f / data->height;
-	if (data->param_texel_step) {
-		gs_effect_set_vec2(data->param_texel_step, &texel_step);
-	}
-
-	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-
-	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
-		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, "Draw"))
-			gs_draw_sprite(texture, 0, data->width, data->height);
-		gs_texrender_end(data->output_texrender);
-	}
-
-	gs_blend_state_pop();
+	if (data->param_kernel_size)
+		gs_effect_set_int(data->param_kernel_size, (int)data->kernel_size);
 }
 
-/*
- *  Performs a directional blur using the gaussian kernel.
- */
-static void gaussian_directional_blur(blur_filter_data_t *data)
+// Binds the parameters of the current gaussian effect for one draw. OBS
+// clears effect parameters after each draw, so this runs before every pass.
+static void gaussian_set_params(blur_filter_data_t *data, gs_texture_t *texture, const struct vec2 *texel_step)
 {
-	gs_effect_t *effect = data->effect;
-	gs_texture_t *texture = gs_texrender_get_texture(data->input_texrender);
-
-	if (!effect || !texture) {
-		return;
-	}
-
-	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-		texrender_set_texture(texture, data->output_texrender);
-		return;
-	}
-
-	texture = blend_composite(texture, data);
-	//gs_texture_t *background_texture = NULL;
-	//if (data->background) {
-	//	get_background(data);
-	//	background_texture =
-	//		gs_texrender_get_texture(data->background_texrender);
-	//	gs_eparam_t *background_img =
-	//		gs_effect_get_param_by_name(effect, "background");
-	//	gs_effect_set_texture(background_img, background_texture);
-	//}
-
-	// 1. Single pass- blur only in one direction
-	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
-
-	switch (data->device_type) {
-	case GS_DEVICE_DIRECT3D_11:
-		if (data->param_weight) {
-			gs_effect_set_val(data->param_weight, data->kernel.array, data->kernel.num * sizeof(float));
-		}
-		if (data->param_offset) {
-			gs_effect_set_val(data->param_offset, data->offset.array, data->offset.num * sizeof(float));
-		}
-		break;
-	case GS_DEVICE_OPENGL:
-		if (data->param_kernel_texture) {
-			gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
-		}
-		break;
-	}
-
-	const int k_size = (int)data->kernel_size;
-	if (data->param_kernel_size) {
-		gs_effect_set_int(data->param_kernel_size, k_size);
-	}
-
-	struct vec2 texel_step;
-	float rads = -data->angle * (M_PI / 180.0f);
-	texel_step.x = (float)cos(rads) / data->width;
-	texel_step.y = (float)sin(rads) / data->height;
-	if (data->param_texel_step) {
-		gs_effect_set_vec2(data->param_texel_step, &texel_step);
-	}
-
-	set_blending_parameters();
-
-	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-
-	//const char *technique = data->background ? "DrawComposite" : "Draw";
-	const char *technique = "Draw";
-
-	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
-		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, technique))
-			gs_draw_sprite(texture, 0, data->width, data->height);
-		gs_texrender_end(data->output_texrender);
-	}
-
-	gs_blend_state_pop();
-}
-
-/*
- *  Performs a motion blur using the gaussian kernel.
- */
-static void gaussian_motion_blur(blur_filter_data_t *data)
-{
-	gs_effect_t *effect = data->effect;
-	gs_texture_t *texture = gs_texrender_get_texture(data->input_texrender);
-
-	if (!effect || !texture) {
-		return;
-	}
-
-	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-		texrender_set_texture(texture, data->output_texrender);
-		return;
-	}
-
-	texture = blend_composite(texture, data);
-
-	// 1. Single pass- blur only in one direction
-	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
-
-	switch (data->device_type) {
-	case GS_DEVICE_DIRECT3D_11:
-		if (data->param_weight) {
-			gs_effect_set_val(data->param_weight, data->kernel.array, data->kernel.num * sizeof(float));
-		}
-		if (data->param_offset) {
-			gs_effect_set_val(data->param_offset, data->offset.array, data->offset.num * sizeof(float));
-		}
-		break;
-	case GS_DEVICE_OPENGL:
-		if (data->param_kernel_texture) {
-			gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
-		}
-		break;
-	}
-
-	const int k_size = (int)data->kernel_size;
-	if (data->param_kernel_size) {
-		gs_effect_set_int(data->param_kernel_size, k_size);
-	}
-
-	struct vec2 texel_step;
-	float rads = -data->angle * (M_PI / 180.0f);
-	texel_step.x = (float)cos(rads) / data->width;
-	texel_step.y = (float)sin(rads) / data->height;
-	if (data->param_texel_step) {
-		gs_effect_set_vec2(data->param_texel_step, &texel_step);
-	}
-
-	set_blending_parameters();
-
-	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-
-	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
-		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, "Draw"))
-			gs_draw_sprite(texture, 0, data->width, data->height);
-		gs_texrender_end(data->output_texrender);
-	}
-
-	gs_blend_state_pop();
-}
-
-/*
- *  Performs a zoom blur using the gaussian kernel. Blur for a pixel
- *  is performed in direction of zoom center point.
- */
-static void gaussian_zoom_blur(blur_filter_data_t *data)
-{
-	gs_effect_t *effect = data->effect;
-	gs_texture_t *texture = gs_texrender_get_texture(data->input_texrender);
-
-	if (!effect || !texture) {
-		return;
-	}
-
-	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-		texrender_set_texture(texture, data->output_texrender);
-		return;
-	}
-
-	texture = blend_composite(texture, data);
-
-	// 1. Single pass- blur only in one direction
-	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
-
-	switch (data->device_type) {
-	case GS_DEVICE_DIRECT3D_11:
-		if (data->param_weight) {
-			gs_effect_set_val(data->param_weight, data->kernel.array, data->kernel.num * sizeof(float));
-		}
-		if (data->param_offset) {
-			gs_effect_set_val(data->param_offset, data->offset.array, data->offset.num * sizeof(float));
-		}
-		break;
-	case GS_DEVICE_OPENGL:
-		if (data->param_kernel_texture) {
-			gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
-		}
-		break;
-	}
-
-	const int k_size = (int)data->kernel_size;
-	if (data->param_kernel_size) {
-		gs_effect_set_int(data->param_kernel_size, k_size);
-	}
-
-	struct vec2 radial_center;
-	radial_center.x = data->center_x;
-	radial_center.y = data->center_y;
+	gs_effect_set_texture(data->param_image, texture);
+	gaussian_set_kernel(data);
+	if (data->param_texel_step)
+		gs_effect_set_vec2(data->param_texel_step, texel_step);
+	if (data->param_uv_size)
+		gs_effect_set_vec2(data->param_uv_size, &data->uv_size);
 	if (data->param_radial_center) {
-		gs_effect_set_vec2(data->param_radial_center, &radial_center);
+		struct vec2 center = {.x = data->center_x, .y = data->center_y};
+		gs_effect_set_vec2(data->param_radial_center, &center);
 	}
-
-	if (data->param_inactive_radius) {
+	if (data->param_inactive_radius)
 		gs_effect_set_float(data->param_inactive_radius, data->inactive_radius);
-	}
-
-	struct vec2 uv_size;
-	uv_size.x = (float)data->width;
-	uv_size.y = (float)data->height;
-	if (data->param_uv_size) {
-		gs_effect_set_vec2(data->param_uv_size, &uv_size);
-	}
-
-	set_blending_parameters();
-
-	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-
-	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
-		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, "Draw"))
-			gs_draw_sprite(texture, 0, data->width, data->height);
-		gs_texrender_end(data->output_texrender);
-	}
-
-	gs_blend_state_pop();
 }
 
 /*
- *  Performs a vector blur using the gaussian kernel. Blur for a pixel
- *  is performed in direction of the image gradient.
+ *  Gaussian blur. The area blur is separable (a horizontal then a vertical
+ *  1D pass); directional and motion blurs run along `angle`; the zoom blur
+ *  runs towards the zoom center, increasing with distance from it.
  */
-static void gaussian_vector_blur(blur_filter_data_t *data)
+static void gaussian_blur(blur_filter_data_t *data)
 {
-	if (!gaussian_vector_gradient(data) || !gaussian_vector_smooth_gradient(data)) {
-		// No usable gradient map (e.g. the vector source is missing):
-		// pass the input through unchanged.
-		gs_texture_t *texture = gs_texrender_get_texture(data->input_texrender);
-		if (!texture)
-			return;
-		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-		texrender_set_texture(texture, data->output_texrender);
+	gs_effect_t *effect = data->effect;
+	gs_texture_t *texture = gs_texrender_get_texture(data->input_texrender);
+	if (!effect || !data->param_image || !texture)
+		return;
+
+	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
+		blur_passthrough(data, texture);
 		return;
 	}
 
-	gaussian_vector_apply_blur(data);
+	texture = blend_composite(texture, data);
+
+	struct vec2 step = {.x = 1.0f / data->width, .y = 0.0f};
+	if (data->blur_type == TYPE_DIRECTIONAL || data->blur_type == TYPE_MOTION) {
+		const float rads = -data->angle * ((float)M_PI / 180.0f);
+		vec2_set(&step, cosf(rads) / data->width, sinf(rads) / data->height);
+	} else if (data->blur_type == TYPE_AREA) {
+		gaussian_set_params(data, texture, &step);
+		texture = blur_draw(data, effect, texture, &data->render2);
+		vec2_set(&step, 0.0f, 1.0f / data->height);
+	}
+	gaussian_set_params(data, texture, &step);
+	blur_draw(data, effect, texture, &data->output_texrender);
 }
 
 // Computes the image gradient of the vector source (or the input if no
@@ -474,8 +148,6 @@ static bool gaussian_vector_gradient(blur_filter_data_t *data)
 		return false;
 	}
 
-	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
 	if (data->param_gradient_image) {
 		gs_effect_set_texture(data->param_gradient_image, texture);
 	}
@@ -486,11 +158,8 @@ static bool gaussian_vector_gradient(blur_filter_data_t *data)
 	const char *technique = data->vector_blur_type == GRADIENT_TYPE_SOBEL                ? "DrawSobelGrad"
 				: data->vector_blur_type == GRADIENT_TYPE_CENTRAL_LIMIT_DIFF ? "DrawCentralDiffGrad"
 											     : "DrawForwardDiffGrad";
-	struct vec2 uv_size;
-	uv_size.x = (float)data->width;
-	uv_size.y = (float)data->height;
 	if (data->param_gradient_uv_size) {
-		gs_effect_set_vec2(data->param_gradient_uv_size, &uv_size);
+		gs_effect_set_vec2(data->param_gradient_uv_size, &data->uv_size);
 	}
 
 	set_blending_parameters();
@@ -532,142 +201,101 @@ static bool gaussian_vector_smooth_gradient(blur_filter_data_t *data)
 	return data->vb_smoothed_gradient && gs_texrender_get_texture(data->vb_smoothed_gradient);
 }
 
-static void gaussian_vector_apply_blur(blur_filter_data_t *data)
+/*
+ *  Performs a vector blur using the gaussian kernel. Blur for a pixel
+ *  is performed in direction of the image gradient.
+ */
+static void gaussian_vector_blur(blur_filter_data_t *data)
 {
 	gs_effect_t *effect = data->gv_effect;
 	gs_texture_t *texture = gs_texrender_get_texture(data->input_texrender);
+	if (!texture)
+		return;
 
-	if (!effect || !texture) {
+	if (!gaussian_vector_gradient(data) || !gaussian_vector_smooth_gradient(data)) {
+		// No usable gradient map (e.g. the vector source is missing):
+		// pass the input through unchanged.
+		blur_passthrough(data, texture);
 		return;
 	}
 
+	if (!effect || !data->param_image)
+		return;
+
 	if (fabsf(data->vector_blur_amount) < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-		texrender_set_texture(texture, data->output_texrender);
+		blur_passthrough(data, texture);
 		return;
 	}
 
 	texture = blend_composite(texture, data);
 
-	// 1. Single pass- blur only in one direction
-	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
-	gs_effect_set_texture(image, texture);
-
-	switch (data->device_type) {
-	case GS_DEVICE_DIRECT3D_11:
-		if (data->param_weight) {
-			gs_effect_set_val(data->param_weight, data->kernel.array, data->kernel.num * sizeof(float));
-		}
-		if (data->param_offset) {
-			gs_effect_set_val(data->param_offset, data->offset.array, data->offset.num * sizeof(float));
-		}
-		break;
-	case GS_DEVICE_OPENGL:
-		if (data->param_kernel_texture) {
-			gs_effect_set_texture(data->param_kernel_texture, data->kernel_texture);
-		}
-		break;
-	}
-
-	if (data->param_radius) {
+	gaussian_set_params(data, texture, NULL);
+	if (data->param_radius)
 		gs_effect_set_float(data->param_radius, data->vector_blur_amount);
-	}
+	if (data->param_gradient_map)
+		gs_effect_set_texture(data->param_gradient_map, gs_texrender_get_texture(data->vb_smoothed_gradient));
 
-	const int k_size = (int)data->kernel_size;
-	if (data->param_kernel_size) {
-		gs_effect_set_int(data->param_kernel_size, k_size);
-	}
-
-	struct vec2 uv_size;
-	uv_size.x = (float)data->width;
-	uv_size.y = (float)data->height;
-	if (data->param_uv_size) {
-		gs_effect_set_vec2(data->param_uv_size, &uv_size);
-	}
-
-	if (data->param_gradient_map) {
-		gs_texture_t *gradient_map = gs_texrender_get_texture(data->vb_smoothed_gradient);
-		gs_effect_set_texture(data->param_gradient_map, gradient_map);
-	}
-
-	set_blending_parameters();
-
-	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
-
-	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
-		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
-		while (gs_effect_loop(effect, "Draw"))
-			gs_draw_sprite(texture, 0, data->width, data->height);
-		gs_texrender_end(data->output_texrender);
-	}
-
-	gs_blend_state_pop();
+	blur_draw(data, effect, texture, &data->output_texrender);
 }
 
-static void load_1d_gaussian_effect(blur_filter_data_t *filter)
+void render_video_gaussian(blur_filter_data_t *data)
+{
+	switch (data->blur_type) {
+	case TYPE_AREA:
+	case TYPE_DIRECTIONAL:
+	case TYPE_ZOOM:
+	case TYPE_MOTION:
+		gaussian_blur(data);
+		break;
+	case TYPE_VECTOR:
+		gaussian_vector_blur(data);
+		break;
+	}
+}
+
+// Loads gaussian_<name>.effect (Direct3D, kernel as uniform arrays) or
+// gaussian_<name>_texture.effect (kernel as a texture) into *effect. Every
+// gaussian parameter slot is bound; those the effect lacks become NULL.
+static void load_gaussian_effect(blur_filter_data_t *filter, gs_effect_t **effect, const char *name)
 {
 	const struct effect_param_binding params[] = {
+		EFFECT_PARAM("image", filter->param_image),
 		EFFECT_PARAM("uv_size", filter->param_uv_size),
 		EFFECT_PARAM("texel_step", filter->param_texel_step),
-		EFFECT_PARAM("offset", filter->param_offset),
-		EFFECT_PARAM("weight", filter->param_weight),
-		EFFECT_PARAM("kernel_size", filter->param_kernel_size),
-		EFFECT_PARAM("kernel_texture", filter->param_kernel_texture),
-	};
-	const char *effect_file_path = filter->device_type == GS_DEVICE_DIRECT3D_11
-					       ? "/shaders/blur/gaussian_1d.effect"
-					       : "/shaders/blur/gaussian_1d_texture.effect";
-	LOAD_EFFECT(&filter->effect, effect_file_path, params);
-}
-
-static void load_motion_gaussian_effect(blur_filter_data_t *filter)
-{
-	const struct effect_param_binding params[] = {
-		EFFECT_PARAM("uv_size", filter->param_uv_size),
-		EFFECT_PARAM("texel_step", filter->param_texel_step),
-		EFFECT_PARAM("offset", filter->param_offset),
-		EFFECT_PARAM("weight", filter->param_weight),
-		EFFECT_PARAM("kernel_size", filter->param_kernel_size),
-		EFFECT_PARAM("kernel_texture", filter->param_kernel_texture),
-	};
-	const char *effect_file_path = filter->device_type == GS_DEVICE_DIRECT3D_11
-					       ? "/shaders/blur/gaussian_motion.effect"
-					       : "/shaders/blur/gaussian_motion_texture.effect";
-	LOAD_EFFECT(&filter->effect, effect_file_path, params);
-}
-
-static void load_radial_gaussian_effect(blur_filter_data_t *filter)
-{
-	const struct effect_param_binding params[] = {
-		EFFECT_PARAM("uv_size", filter->param_uv_size),
 		EFFECT_PARAM("offset", filter->param_offset),
 		EFFECT_PARAM("weight", filter->param_weight),
 		EFFECT_PARAM("kernel_size", filter->param_kernel_size),
 		EFFECT_PARAM("kernel_texture", filter->param_kernel_texture),
 		EFFECT_PARAM("radial_center", filter->param_radial_center),
 		EFFECT_PARAM("inactive_radius", filter->param_inactive_radius),
-	};
-	const char *effect_file_path = filter->device_type == GS_DEVICE_DIRECT3D_11
-					       ? "/shaders/blur/gaussian_radial.effect"
-					       : "/shaders/blur/gaussian_radial_texture.effect";
-	LOAD_EFFECT(&filter->effect, effect_file_path, params);
-}
-
-static void load_vector_gaussian_effect(blur_filter_data_t *filter)
-{
-	const struct effect_param_binding params[] = {
-		EFFECT_PARAM("uv_size", filter->param_uv_size),
 		EFFECT_PARAM("gradient", filter->param_gradient_map),
-		EFFECT_PARAM("offset", filter->param_offset),
-		EFFECT_PARAM("weight", filter->param_weight),
-		EFFECT_PARAM("kernel_size", filter->param_kernel_size),
-		EFFECT_PARAM("kernel_texture", filter->param_kernel_texture),
 		EFFECT_PARAM("blur_radius", filter->param_radius),
 	};
-	const char *effect_file_path = filter->device_type == GS_DEVICE_DIRECT3D_11
-					       ? "/shaders/blur/gaussian_vector.effect"
-					       : "/shaders/blur/gaussian_vector_texture.effect";
-	LOAD_EFFECT(&filter->gv_effect, effect_file_path, params);
+	char path[64];
+	snprintf(path, sizeof(path), "/shaders/blur/gaussian_%s%s.effect", name,
+		 filter->device_type == GS_DEVICE_DIRECT3D_11 ? "" : "_texture");
+	LOAD_EFFECT(effect, path, params);
+}
+
+void load_effect_gaussian(blur_filter_data_t *filter)
+{
+	switch (filter->blur_type) {
+	case TYPE_AREA:
+	case TYPE_DIRECTIONAL:
+		load_gaussian_effect(filter, &filter->effect, "1d");
+		break;
+	case TYPE_ZOOM:
+		load_gaussian_effect(filter, &filter->effect, "radial");
+		break;
+	case TYPE_MOTION:
+		load_gaussian_effect(filter, &filter->effect, "motion");
+		break;
+	case TYPE_VECTOR:
+		load_gaussian_effect(filter, &filter->gv_effect, "vector");
+		load_gradient_effect(filter);
+		blur_load_effect_dual_kawase(filter);
+		break;
+	}
 }
 
 static void load_gradient_effect(blur_filter_data_t *filter)
@@ -677,11 +305,9 @@ static void load_gradient_effect(blur_filter_data_t *filter)
 		EFFECT_PARAM("image", filter->param_gradient_image),
 		EFFECT_PARAM("channel", filter->param_gradient_channel),
 	};
-	const char *sample_type = filter->vector_blur_channel == GRADIENT_CHANNEL_LUMINANCE    ? "luminance"
-				  : filter->vector_blur_channel == GRADIENT_CHANNEL_SATURATION ? "saturation"
-											       : "sample_channel";
+	filter->gradient_sample_fn = gradient_sample_function(filter->vector_blur_channel);
 	load_effect_with_params(&filter->gradient_effect, "/shaders/blur/gradient_map.effect", params,
-				OBS_COUNTOF(params), "<SAMPLE_FUNCTION>", sample_type);
+				OBS_COUNTOF(params), "<SAMPLE_FUNCTION>", filter->gradient_sample_fn);
 }
 
 static void sample_kernel(float radius, blur_filter_data_t *filter)

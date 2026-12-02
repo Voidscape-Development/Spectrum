@@ -44,7 +44,7 @@ static void frost_resolve_params(blur_filter_data_t *data, struct frost_params *
 {
 	frost_params_from(data, p);
 	float t, fade;
-	blur_filter_data_t *to = blur_move_peer(data, &t, &fade);
+	blur_filter_data_t *to = blur_move_peer(data, true, &t, &fade);
 	if (to) {
 		struct frost_params q;
 		frost_params_from(to, &q);

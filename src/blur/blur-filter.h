@@ -200,13 +200,14 @@ struct blur_filter_data {
 	int blur_type;
 	int blur_type_last;
 
+	// "image" of the current algorithm's main effect.
+	gs_eparam_t *param_image;
 	gs_eparam_t *param_uv_size;
-	struct vec2 uv_size;
+	struct vec2 uv_size; // filter size, for uv_size uniforms
 	gs_eparam_t *param_radius;
 	float radius;
 	float inactive_radius;
 	gs_eparam_t *param_texel_step;
-	struct vec2 texel_step;
 
 	// Gaussian Blur
 	gs_eparam_t *param_kernel_size;
@@ -228,6 +229,8 @@ struct blur_filter_data {
 	float vector_blur_smoothing;
 	int vector_blur_type;
 	external_source_t vector_source;
+	// Sampling function the gradient effect was built with.
+	const char *gradient_sample_fn;
 	gs_eparam_t *param_inactive_radius;
 
 	// Box Blur
@@ -250,7 +253,6 @@ struct blur_filter_data {
 	float pixelate_animation_time;
 	gs_eparam_t *param_pixel_size;
 	gs_eparam_t *param_pixel_center;
-	gs_eparam_t *param_pixel_rot;
 	gs_eparam_t *param_pixel_cos_theta;
 	gs_eparam_t *param_pixel_sin_theta;
 	gs_eparam_t *param_pixel_cos_rtheta;
@@ -279,7 +281,6 @@ struct blur_filter_data {
 	float tilt_shift_angle;
 
 	// Temporal
-	gs_eparam_t *param_temporal_image;
 	gs_eparam_t *param_temporal_prior_image;
 	gs_eparam_t *param_temporal_current_weight;
 	gs_eparam_t *param_temporal_clear_threshold;
@@ -420,6 +421,28 @@ struct blur_filter_data {
 
 // Shared helpers used by the individual blur algorithms.
 extern gs_texture_t *blend_composite(gs_texture_t *texture, blur_filter_data_t *data);
+
+// Copies `texture` straight to data->output_texrender (blur strength zero).
+extern void blur_passthrough(blur_filter_data_t *data, gs_texture_t *texture);
+
+// Draws `texture` through the "Draw" technique of `effect` into *target
+// (created/reset in the pipeline's color format) at the filter size, with
+// blending disabled. Returns the result, or NULL if nothing was drawn.
+extern gs_texture_t *blur_draw(blur_filter_data_t *data, gs_effect_t *effect, gs_texture_t *texture,
+			       gs_texrender_t **target);
+
+// Move Transition state for this filter. Returns the filter being
+// transitioned to when it is a blur filter using the same algorithm (and,
+// if `same_type`, the same blur type); lerp settings towards it with *t.
+// Otherwise returns NULL and *fade scales the blur strength (fading out and
+// back in across the transition). With no transition: NULL, *t = 0,
+// *fade = 1.
+extern blur_filter_data_t *blur_move_peer(blur_filter_data_t *data, bool same_type, float *t, float *fade);
+
+static inline float blur_lerpf(float a, float b, float t)
+{
+	return a + (b - a) * t;
+}
 
 // Returns a strong reference to the external source (release with
 // obs_source_release), or NULL if it is not set or no longer exists.
