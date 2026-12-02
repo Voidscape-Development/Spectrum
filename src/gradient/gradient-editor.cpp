@@ -131,11 +131,37 @@ obs_data_t *loadUserPresets()
 	return data ? data : obs_data_create();
 }
 
-void saveUserPresets(obs_data_t *data)
+// Removes the user presets called `name`, adds `item` (if any) and saves.
+void storeUserPreset(const std::string &name, obs_data_t *item)
 {
-	std::string path = presetsPath();
+	obs_data_t *root = loadUserPresets();
+	obs_data_array_t *list = obs_data_get_array(root, "presets");
+	if (!list)
+		list = obs_data_array_create();
+	for (size_t i = obs_data_array_count(list); i-- > 0;) {
+		obs_data_t *old = obs_data_array_item(list, i);
+		if (name == obs_data_get_string(old, "name"))
+			obs_data_array_erase(list, i);
+		obs_data_release(old);
+	}
+	if (item)
+		obs_data_array_push_back(list, item);
+	obs_data_set_array(root, "presets", list);
+	obs_data_array_release(list);
+	const std::string path = presetsPath();
 	if (!path.empty())
-		obs_data_save_json_safe(data, path.c_str(), "tmp", "bak");
+		obs_data_save_json_safe(root, path.c_str(), "tmp", "bak");
+	obs_data_release(root);
+}
+
+// Live-updates the source with a set of stops and an interpolation.
+void applyStops(const gradient_t *g, const std::vector<gradient_stop> &stops, long long interp)
+{
+	obs_data_t *data = obs_data_create();
+	gradient_write_stops(data, g->prefix, stops.data(), stops.size());
+	obs_data_set_int(data, key(g, "interp").c_str(), interp);
+	obs_source_update(g->owner, data);
+	obs_data_release(data);
 }
 
 void paintChecker(QPainter &p, const QRectF &rect)
@@ -184,6 +210,23 @@ void GradientBar::setSelected(int index)
 		_selected = index;
 		emit selectionChanged(index);
 	}
+	update();
+}
+
+void GradientBar::removeStop(int index)
+{
+	if (index < 0 || index >= (int)_stops.size() || _stops.size() <= 2)
+		return;
+	_stops.erase(_stops.begin() + index);
+	_selected = -1;
+	setSelected(std::min(index, (int)_stops.size() - 1));
+	emit stopsChanged();
+}
+
+void GradientBar::edited()
+{
+	emit stopsChanged();
+	emit selectionChanged(_selected);
 	update();
 }
 
@@ -419,9 +462,7 @@ void GradientBar::mouseMoveEvent(QMouseEvent *event)
 		}
 		if (!removing) {
 			_stops[_dragStop].position = positionAt(pos.x());
-			emit stopsChanged();
-			emit selectionChanged(_selected);
-			update();
+			edited();
 		}
 	} else if (_dragMidpoint >= 0) {
 		const int j = nextStop(_dragMidpoint);
@@ -430,9 +471,7 @@ void GradientBar::mouseMoveEvent(QMouseEvent *event)
 			if (p1 - p0 > 1e-4f) {
 				const float m = (positionAt(pos.x()) - p0) / (p1 - p0);
 				_stops[_dragMidpoint].midpoint = std::clamp(m, 0.01f, 0.99f);
-				emit stopsChanged();
-				emit selectionChanged(_selected);
-				update();
+				edited();
 			}
 		}
 	} else {
@@ -443,12 +482,8 @@ void GradientBar::mouseMoveEvent(QMouseEvent *event)
 
 void GradientBar::mouseReleaseEvent(QMouseEvent *)
 {
-	if (_dragStop >= 0 && _dragRemoving && _stops.size() > 2) {
-		_stops.erase(_stops.begin() + _dragStop);
-		_selected = -1;
-		setSelected(std::min(_dragStop, (int)_stops.size() - 1));
-		emit stopsChanged();
-	}
+	if (_dragRemoving)
+		removeStop(_dragStop);
 	_dragStop = -1;
 	_dragMidpoint = -1;
 	_dragRemoving = false;
@@ -474,21 +509,13 @@ void GradientBar::keyPressEvent(QKeyEvent *event)
 	switch (event->key()) {
 	case Qt::Key_Delete:
 	case Qt::Key_Backspace:
-		if (_stops.size() > 2) {
-			const int index = _selected;
-			_stops.erase(_stops.begin() + index);
-			_selected = -1;
-			setSelected(std::min(index, (int)_stops.size() - 1));
-			emit stopsChanged();
-		}
+		removeStop(_selected);
 		return;
 	case Qt::Key_Left:
 	case Qt::Key_Right: {
 		float &p = _stops[_selected].position;
 		p = std::clamp(p + (event->key() == Qt::Key_Left ? -step : step), 0.0f, 1.0f);
-		emit stopsChanged();
-		emit selectionChanged(_selected);
-		update();
+		edited();
 		return;
 	}
 	default:
@@ -604,15 +631,7 @@ GradientEditorDialog::GradientEditorDialog(gradient_t *gradient, QWidget *parent
 	connect(_bar, &GradientBar::editColorRequested, this, [this](int index) { editColor(index); });
 	connect(_colorButton, &QPushButton::clicked, this, [this]() { editColor(_bar->selected()); });
 
-	connect(_deleteButton, &QPushButton::clicked, this, [this]() {
-		const int index = _bar->selected();
-		if (index < 0 || _stops.size() <= 2)
-			return;
-		_stops.erase(_stops.begin() + index);
-		_bar->setSelected(std::min(index, (int)_stops.size() - 1));
-		updateStopControls();
-		apply();
-	});
+	connect(_deleteButton, &QPushButton::clicked, this, [this]() { _bar->removeStop(_bar->selected()); });
 
 	connect(_position, &QDoubleSpinBox::valueChanged, this, [this](double v) {
 		const int index = _bar->selected();
@@ -671,9 +690,7 @@ GradientEditorDialog::GradientEditorDialog(gradient_t *gradient, QWidget *parent
 		}
 		_stops = reversed;
 		_bar->setSelected(0);
-		updateStopControls();
-		_bar->update();
-		apply();
+		stopsReplaced();
 	});
 
 	connect(distribute, &QPushButton::clicked, this, [this]() {
@@ -684,9 +701,7 @@ GradientEditorDialog::GradientEditorDialog(gradient_t *gradient, QWidget *parent
 				 [this](int a, int b) { return _stops[a].position < _stops[b].position; });
 		for (size_t i = 0; i < order.size(); i++)
 			_stops[order[i]].position = order.size() > 1 ? (float)i / (float)(order.size() - 1) : 0.0f;
-		updateStopControls();
-		_bar->update();
-		apply();
+		stopsReplaced();
 	});
 
 	connect(_presets, &QComboBox::activated, this, [this, deletePreset](int row) {
@@ -717,9 +732,7 @@ GradientEditorDialog::GradientEditorDialog(gradient_t *gradient, QWidget *parent
 			return;
 		}
 		_bar->setSelected(0);
-		updateStopControls();
-		_bar->update();
-		apply();
+		stopsReplaced();
 	});
 
 	connect(savePreset, &QPushButton::clicked, this, [this]() {
@@ -730,27 +743,13 @@ GradientEditorDialog::GradientEditorDialog(gradient_t *gradient, QWidget *parent
 					     .trimmed();
 		if (!ok || name.isEmpty())
 			return;
-		obs_data_t *root = loadUserPresets();
-		obs_data_array_t *list = obs_data_get_array(root, "presets");
-		if (!list)
-			list = obs_data_array_create();
-		// Replace a preset with the same name.
-		for (size_t i = obs_data_array_count(list); i-- > 0;) {
-			obs_data_t *item = obs_data_array_item(list, i);
-			if (name.toStdString() == obs_data_get_string(item, "name"))
-				obs_data_array_erase(list, i);
-			obs_data_release(item);
-		}
+		// Replaces a preset with the same name.
 		obs_data_t *item = obs_data_create();
 		obs_data_set_string(item, "name", name.toUtf8().constData());
 		obs_data_set_int(item, "interp", _interp->currentData().toInt());
 		gradient_write_stops(item, "", _stops.data(), _stops.size());
-		obs_data_array_push_back(list, item);
+		storeUserPreset(name.toStdString(), item);
 		obs_data_release(item);
-		obs_data_set_array(root, "presets", list);
-		obs_data_array_release(list);
-		saveUserPresets(root);
-		obs_data_release(root);
 		loadPresetList();
 		_presets->setCurrentIndex(_presets->findData("user:" + name));
 	});
@@ -759,18 +758,7 @@ GradientEditorDialog::GradientEditorDialog(gradient_t *gradient, QWidget *parent
 		const QString id = _presets->currentData().toString();
 		if (!id.startsWith("user:"))
 			return;
-		const std::string name = id.mid(5).toStdString();
-		obs_data_t *root = loadUserPresets();
-		obs_data_array_t *list = obs_data_get_array(root, "presets");
-		for (size_t i = list ? obs_data_array_count(list) : 0; i-- > 0;) {
-			obs_data_t *item = obs_data_array_item(list, i);
-			if (name == obs_data_get_string(item, "name"))
-				obs_data_array_erase(list, i);
-			obs_data_release(item);
-		}
-		obs_data_array_release(list);
-		saveUserPresets(root);
-		obs_data_release(root);
+		storeUserPreset(id.mid(5).toStdString(), nullptr);
 		loadPresetList();
 		deletePreset->setEnabled(false);
 	});
@@ -845,15 +833,18 @@ void GradientEditorDialog::editColor(int index)
 		if (!c.isValid())
 			return;
 		_stops[index].color = fromQColor(c);
-		updateStopControls();
-		_bar->update();
-		apply();
+		stopsReplaced();
 	});
 
 	if (dialog.exec() == QDialog::Accepted)
 		_stops[index].color = fromQColor(dialog.selectedColor());
 	else
 		_stops[index].color = previous;
+	stopsReplaced();
+}
+
+void GradientEditorDialog::stopsReplaced()
+{
 	updateStopControls();
 	_bar->update();
 	apply();
@@ -861,30 +852,27 @@ void GradientEditorDialog::editColor(int index)
 
 void GradientEditorDialog::apply()
 {
-	obs_data_t *data = obs_data_create();
-	gradient_write_stops(data, _gradient->prefix, _stops.data(), _stops.size());
-	obs_data_set_int(data, key(_gradient, "interp").c_str(), _interp->currentData().toInt());
-	obs_source_update(_gradient->owner, data);
-	obs_data_release(data);
+	applyStops(_gradient, _stops, _interp->currentData().toInt());
 }
 
 void GradientEditorDialog::restore()
 {
-	obs_data_t *data = obs_data_create();
-	gradient_write_stops(data, _gradient->prefix, _originalStops.data(), _originalStops.size());
-	obs_data_set_int(data, key(_gradient, "interp").c_str(), _originalInterp);
-	obs_source_update(_gradient->owner, data);
-	obs_data_release(data);
+	applyStops(_gradient, _originalStops, _originalInterp);
 }
 
 extern "C" void gradient_editor_open(gradient_t *g)
 {
-	if (!g || !g->owner)
+	// Keep the source (and so `g`) alive while the modal dialog runs.
+	obs_source_t *owner = g ? obs_source_get_ref(g->owner) : nullptr;
+	if (!owner)
 		return;
 	QWidget *parent = static_cast<QWidget *>(obs_frontend_get_main_window());
-	GradientEditorDialog dialog(g, parent);
-	if (dialog.exec() == QDialog::Accepted)
-		dialog.apply();
-	else
-		dialog.restore();
+	{
+		GradientEditorDialog dialog(g, parent);
+		if (dialog.exec() == QDialog::Accepted)
+			dialog.apply();
+		else
+			dialog.restore();
+	}
+	obs_source_release(owner);
 }
