@@ -5,7 +5,7 @@ void load_glow_effect(glow_filter_data_t *filter)
 {
 	const char *effect_file_path = filter->is_filter ? "/shaders/stroke/glow.effect"
 							 : "/shaders/stroke/glow_source.effect";
-	filter->effect_glow = stroke_load_shader_effect(filter->effect_glow, effect_file_path);
+	filter->effect_glow = load_shader_effect(filter->effect_glow, effect_file_path);
 	if (filter->effect_glow) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_glow);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -67,7 +67,7 @@ void glow_render_padded_input(glow_filter_data_t *data)
 		}
 
 		// Set up our input_texrender to catch the output texture.
-		data->input_texrender = stroke_create_or_reset_texrender(data->input_texrender);
+		data->input_texrender = create_or_reset_texrender(data->input_texrender, GS_RGBA);
 		data->input_texture_generated = false;
 		// Start the rendering process with our correct color space params,
 		// And set up your texrender to recieve the created texture.
@@ -121,7 +121,7 @@ void glow_render_padded_input(glow_filter_data_t *data)
 		const enum gs_color_format format = gs_get_format_from_space(source_space);
 
 		// Set up our input_texrender to catch the output texture.
-		data->input_texrender = create_or_reset_texrender_format(data->input_texrender, format);
+		data->input_texrender = create_or_reset_texrender(data->input_texrender, format);
 		data->input_texture_generated = false;
 
 		// Start the rendering process with our correct color space params,
@@ -307,9 +307,9 @@ void render_glow_alpha_mask(glow_filter_data_t *data)
 		gs_effect_set_float(data->param_threshold, data->threshold);
 	}
 
-	data->alpha_mask_texrender = create_or_reset_texrender_format(data->alpha_mask_texrender, GS_R16F);
+	data->alpha_mask_texrender = create_or_reset_texrender(data->alpha_mask_texrender, GS_R16F);
 
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 
 	if (gs_texrender_begin(data->alpha_mask_texrender, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -400,7 +400,7 @@ void render_glow_filter(glow_filter_data_t *data)
 		gs_effect_set_vec4(data->param_glow_fill_color, fill_color);
 	}
 
-	data->output_texrender = create_or_reset_texrender_format(data->output_texrender, GS_RGBA16F);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, GS_RGBA16F);
 
 	const bool gradient_strength = data->fill_type == GLOW_FILL_TYPE_GRADIENT_STRENGTH &&
 				       gradient_bind_lut(&data->gradient, effect);
@@ -415,7 +415,7 @@ void render_glow_filter(glow_filter_data_t *data)
 	char shader_id[100] = "";
 	snprintf(shader_id, sizeof(shader_id), "%s%s", position, fill_type);
 
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 
 	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);

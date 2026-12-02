@@ -9,7 +9,7 @@
 
 #include <stdio.h>
 
-#include "obs-utils.h"
+#include "../common/obs-utils.h"
 
 #define ALGO_NONE 0
 #define ALGO_NONE_LABEL "None"

@@ -327,8 +327,8 @@ static obs_properties_t *properties(void *data, bool is_source)
 			obs_properties_add_list(props, "stroke_source", obs_module_text("StrokeSource.Source"),
 						OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
 		obs_property_list_add_string(stroke_source, obs_module_text("StrokeCommon.None"), "");
-		obs_enum_sources(stroke_add_source_to_list, stroke_source);
-		obs_enum_scenes(stroke_add_source_to_list, stroke_source);
+		obs_enum_sources(add_source_to_list, stroke_source);
+		obs_enum_scenes(add_source_to_list, stroke_source);
 	}
 
 	obs_property_t *stroke_position_list = obs_properties_add_list(props, "stroke_position",
@@ -462,8 +462,8 @@ static obs_properties_t *properties(void *data, bool is_source)
 	obs_property_t *stroke_fill_source_source =
 		obs_properties_add_list(props, "stroke_fill_source", obs_module_text("StrokeFilter.SourceFill"),
 					OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(stroke_add_source_to_list, stroke_fill_source_source);
-	obs_enum_scenes(stroke_add_source_to_list, stroke_fill_source_source);
+	obs_enum_sources(add_source_to_list, stroke_fill_source_source);
+	obs_enum_scenes(add_source_to_list, stroke_fill_source_source);
 	obs_property_list_insert_string(stroke_fill_source_source, 0, "None", "");
 
 	gradient_properties(props, STROKE_GRADIENT_PREFIX, filter ? &filter->gradient : NULL);
@@ -627,25 +627,25 @@ static bool setting_fill_type_modified(obs_properties_t *props, obs_property_t *
 	}
 	switch (fill_type) {
 	case STROKE_FILL_TYPE_COLOR:
-		stroke_setting_visibility("stroke_fill_color", true, props);
-		stroke_setting_visibility("stroke_fill_source", false, props);
-		stroke_setting_visibility("stroke_fill_image", false, props);
+		setting_visibility("stroke_fill_color", true, props);
+		setting_visibility("stroke_fill_source", false, props);
+		setting_visibility("stroke_fill_image", false, props);
 		break;
 	case STROKE_FILL_TYPE_SOURCE:
-		stroke_setting_visibility("stroke_fill_color", false, props);
-		stroke_setting_visibility("stroke_fill_source", true, props);
-		stroke_setting_visibility("stroke_fill_image", false, props);
+		setting_visibility("stroke_fill_color", false, props);
+		setting_visibility("stroke_fill_source", true, props);
+		setting_visibility("stroke_fill_image", false, props);
 		break;
 	case STROKE_FILL_TYPE_IMAGE:
-		stroke_setting_visibility("stroke_fill_color", false, props);
-		stroke_setting_visibility("stroke_fill_source", false, props);
-		stroke_setting_visibility("stroke_fill_image", true, props);
+		setting_visibility("stroke_fill_color", false, props);
+		setting_visibility("stroke_fill_source", false, props);
+		setting_visibility("stroke_fill_image", true, props);
 		break;
 	case STROKE_FILL_TYPE_GRADIENT:
 	case STROKE_FILL_TYPE_GRADIENT_ACROSS:
-		stroke_setting_visibility("stroke_fill_color", false, props);
-		stroke_setting_visibility("stroke_fill_source", false, props);
-		stroke_setting_visibility("stroke_fill_image", false, props);
+		setting_visibility("stroke_fill_color", false, props);
+		setting_visibility("stroke_fill_source", false, props);
+		setting_visibility("stroke_fill_image", false, props);
 		break;
 	}
 	return true;
@@ -655,12 +655,12 @@ static bool setting_dash_style_modified(obs_properties_t *props, obs_property_t 
 {
 	UNUSED_PARAMETER(p);
 	enum stroke_dash_style style = (enum stroke_dash_style)obs_data_get_int(settings, "stroke_dash_style");
-	stroke_setting_visibility("stroke_dash_length", style == STROKE_DASH_DASHED, props);
-	stroke_setting_visibility("stroke_dash_cap", style == STROKE_DASH_DASHED, props);
+	setting_visibility("stroke_dash_length", style == STROKE_DASH_DASHED, props);
+	setting_visibility("stroke_dash_cap", style == STROKE_DASH_DASHED, props);
 	const bool dashes = style == STROKE_DASH_DASHED || style == STROKE_DASH_DOTTED;
-	stroke_setting_visibility("stroke_dash_gap", dashes, props);
-	stroke_setting_visibility("stroke_dash_offset", dashes, props);
-	stroke_setting_visibility("stroke_dash_speed", dashes, props);
+	setting_visibility("stroke_dash_gap", dashes, props);
+	setting_visibility("stroke_dash_offset", dashes, props);
+	setting_visibility("stroke_dash_speed", dashes, props);
 	corners_refresh(props, settings, style == STROKE_DASH_CORNERS);
 	return true;
 }
@@ -670,8 +670,8 @@ static bool setting_stroke_padding_modified(obs_properties_t *props, obs_propert
 	UNUSED_PARAMETER(p);
 	enum padding_type paddingType = (enum padding_type)obs_data_get_int(settings, "stroke_padding");
 
-	stroke_setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
-	stroke_setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
+	setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
+	setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
 	return true;
 }
 
@@ -685,64 +685,64 @@ static bool setting_stroke_position_modified(void *data, obs_properties_t *props
 	enum padding_type paddingType = (enum padding_type)obs_data_get_int(settings, "stroke_padding");
 	switch (position) {
 	case STROKE_POSITION_INNER:
-		stroke_setting_visibility("ignore_source_border", true, props);
-		stroke_setting_visibility("jump_flood_threshold_inner", true, props);
-		stroke_setting_visibility("jump_flood_threshold_outer", false, props);
-		stroke_setting_visibility("contour_spacing", false, props);
-		stroke_setting_visibility("contour_offset", false, props);
-		stroke_setting_visibility("contour_spacing_power", false, props);
-		stroke_setting_visibility("contour_falloff_start", false, props);
-		stroke_setting_visibility("contour_falloff_end", false, props);
-		stroke_setting_visibility("stroke_offset", true, props);
-		stroke_setting_visibility("fill", false, props);
-		stroke_setting_visibility("stroke_padding", false, props);
-		stroke_setting_visibility("padding_amount", false, props);
-		stroke_setting_visibility("padding_overflow", false, props);
+		setting_visibility("ignore_source_border", true, props);
+		setting_visibility("jump_flood_threshold_inner", true, props);
+		setting_visibility("jump_flood_threshold_outer", false, props);
+		setting_visibility("contour_spacing", false, props);
+		setting_visibility("contour_offset", false, props);
+		setting_visibility("contour_spacing_power", false, props);
+		setting_visibility("contour_falloff_start", false, props);
+		setting_visibility("contour_falloff_end", false, props);
+		setting_visibility("stroke_offset", true, props);
+		setting_visibility("fill", false, props);
+		setting_visibility("stroke_padding", false, props);
+		setting_visibility("padding_amount", false, props);
+		setting_visibility("padding_overflow", false, props);
 		break;
 	case STROKE_POSITION_OUTER:
-		stroke_setting_visibility("ignore_source_border", false, props);
-		stroke_setting_visibility("jump_flood_threshold_inner", false, props);
-		stroke_setting_visibility("jump_flood_threshold_outer", true, props);
-		stroke_setting_visibility("contour_spacing", false, props);
-		stroke_setting_visibility("contour_offset", false, props);
-		stroke_setting_visibility("contour_spacing_power", false, props);
-		stroke_setting_visibility("contour_falloff_start", false, props);
-		stroke_setting_visibility("contour_falloff_end", false, props);
-		stroke_setting_visibility("stroke_offset", true, props);
-		stroke_setting_visibility("fill", is_source, props);
-		stroke_setting_visibility("stroke_padding", true, props);
-		stroke_setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
-		stroke_setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
+		setting_visibility("ignore_source_border", false, props);
+		setting_visibility("jump_flood_threshold_inner", false, props);
+		setting_visibility("jump_flood_threshold_outer", true, props);
+		setting_visibility("contour_spacing", false, props);
+		setting_visibility("contour_offset", false, props);
+		setting_visibility("contour_spacing_power", false, props);
+		setting_visibility("contour_falloff_start", false, props);
+		setting_visibility("contour_falloff_end", false, props);
+		setting_visibility("stroke_offset", true, props);
+		setting_visibility("fill", is_source, props);
+		setting_visibility("stroke_padding", true, props);
+		setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
+		setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
 		break;
 	case STROKE_POSITION_OUTER_CONTOUR:
-		stroke_setting_visibility("ignore_source_border", false, props);
-		stroke_setting_visibility("jump_flood_threshold_inner", false, props);
-		stroke_setting_visibility("jump_flood_threshold_outer", true, props);
-		stroke_setting_visibility("contour_spacing", true, props);
-		stroke_setting_visibility("contour_offset", true, props);
-		stroke_setting_visibility("contour_spacing_power", true, props);
-		stroke_setting_visibility("contour_falloff_start", true, props);
-		stroke_setting_visibility("contour_falloff_end", true, props);
-		stroke_setting_visibility("stroke_offset", false, props);
-		stroke_setting_visibility("fill", false, props);
-		stroke_setting_visibility("stroke_padding", true, props);
-		stroke_setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
-		stroke_setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
+		setting_visibility("ignore_source_border", false, props);
+		setting_visibility("jump_flood_threshold_inner", false, props);
+		setting_visibility("jump_flood_threshold_outer", true, props);
+		setting_visibility("contour_spacing", true, props);
+		setting_visibility("contour_offset", true, props);
+		setting_visibility("contour_spacing_power", true, props);
+		setting_visibility("contour_falloff_start", true, props);
+		setting_visibility("contour_falloff_end", true, props);
+		setting_visibility("stroke_offset", false, props);
+		setting_visibility("fill", false, props);
+		setting_visibility("stroke_padding", true, props);
+		setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
+		setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
 		break;
 	case STROKE_POSITION_INNER_CONTOUR:
-		stroke_setting_visibility("ignore_source_border", true, props);
-		stroke_setting_visibility("jump_flood_threshold_inner", true, props);
-		stroke_setting_visibility("jump_flood_threshold_outer", false, props);
-		stroke_setting_visibility("contour_spacing", true, props);
-		stroke_setting_visibility("contour_offset", true, props);
-		stroke_setting_visibility("contour_spacing_power", true, props);
-		stroke_setting_visibility("contour_falloff_start", true, props);
-		stroke_setting_visibility("contour_falloff_end", true, props);
-		stroke_setting_visibility("stroke_offset", false, props);
-		stroke_setting_visibility("fill", false, props);
-		stroke_setting_visibility("stroke_padding", false, props);
-		stroke_setting_visibility("padding_amount", false, props);
-		stroke_setting_visibility("padding_overflow", false, props);
+		setting_visibility("ignore_source_border", true, props);
+		setting_visibility("jump_flood_threshold_inner", true, props);
+		setting_visibility("jump_flood_threshold_outer", false, props);
+		setting_visibility("contour_spacing", true, props);
+		setting_visibility("contour_offset", true, props);
+		setting_visibility("contour_spacing_power", true, props);
+		setting_visibility("contour_falloff_start", true, props);
+		setting_visibility("contour_falloff_end", true, props);
+		setting_visibility("stroke_offset", false, props);
+		setting_visibility("fill", false, props);
+		setting_visibility("stroke_padding", false, props);
+		setting_visibility("padding_amount", false, props);
+		setting_visibility("padding_overflow", false, props);
 		break;
 	default:
 		break;

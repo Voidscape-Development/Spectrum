@@ -1,7 +1,7 @@
 #pragma once
 
 #include "glow-types.h"
-#include "obs-utils.h"
+#include "../common/obs-utils.h"
 
 void load_glow_effect(glow_filter_data_t *filter);
 void render_glow_filter(glow_filter_data_t *data);

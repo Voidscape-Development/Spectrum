@@ -36,7 +36,7 @@ set_target_properties(
   PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
 )
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.c src/common/obs-utils.c src/common/obs-utils.h)
 
 # Blur
 target_sources(
@@ -44,8 +44,6 @@ target_sources(
   PRIVATE
     src/blur/blur-filter.c
     src/blur/blur-filter.h
-    src/blur/obs-utils.c
-    src/blur/obs-utils.h
     src/blur/algorithms/box.c
     src/blur/algorithms/box.h
     src/blur/algorithms/dual_kawase.c
@@ -72,8 +70,6 @@ target_sources(
     src/stroke/glow-filter.c
     src/stroke/glow-filter.h
     src/stroke/glow-types.h
-    src/stroke/obs-utils.c
-    src/stroke/obs-utils.h
     src/stroke/stroke.c
     src/stroke/stroke.h
     src/stroke/stroke-filter.c

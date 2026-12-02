@@ -4,7 +4,7 @@
 #include "blur/alpha-blur.h"
 #include "defines.h"
 #include <util/dstr.h>
-#include "obs-utils.h"
+#include "../common/obs-utils.h"
 #include "../gradient/gradient.h"
 #include "corners.h"
 

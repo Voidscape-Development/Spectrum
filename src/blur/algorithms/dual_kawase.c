@@ -52,8 +52,8 @@ void render_video_dual_kawase(blur_filter_data_t *data)
 
 	const float kawase_passes = get_kawase_passes(data);
 	if (kawase_passes <= 0.01f) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -74,7 +74,7 @@ static void next_scratch(blur_filter_data_t *data)
 	gs_texrender_t *tmp = data->render;
 	data->render = data->render2;
 	data->render2 = tmp;
-	data->render = blur_create_or_reset_texrender(data->render, data->color_format);
+	data->render = create_or_reset_texrender(data->render, data->color_format);
 }
 
 static gs_texture_t *down_sample(blur_filter_data_t *data, gs_texture_t *input_texture, int divisor, float ratio)
@@ -172,12 +172,12 @@ void dual_kawase_blur_texture(blur_filter_data_t *data, gs_texture_t *texture, f
 	}
 
 	if (kawase_passes <= 0.01f) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
 	// TODO: Should we convert Kawase to be 1 based instead of 2.
 	int last_pass = 0;

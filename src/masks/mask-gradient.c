@@ -91,7 +91,7 @@ static void load_gradient_mask_effect(mask_gradient_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/gradient-mask.effect";
 
-	data->effect_gradient_mask = mask_load_shader_effect(data->effect_gradient_mask, effect_file_path);
+	data->effect_gradient_mask = load_shader_effect(data->effect_gradient_mask, effect_file_path);
 	if (data->effect_gradient_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_gradient_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {

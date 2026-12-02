@@ -957,12 +957,12 @@ static bool setting_feather_type_modified(obs_properties_t *props, obs_property_
 	int feather_type = (int)obs_data_get_int(settings, "shape_feather_type");
 	switch (feather_type) {
 	case MASK_SHAPE_FEATHER_NONE:
-		mask_setting_visibility("shape_feather_amount", false, props);
+		setting_visibility("shape_feather_amount", false, props);
 		break;
 	case MASK_SHAPE_FEATHER_INNER:
 	case MASK_SHAPE_FEATHER_MIDDLE:
 	case MASK_SHAPE_FEATHER_OUTER:
-		mask_setting_visibility("shape_feather_amount", true, props);
+		setting_visibility("shape_feather_amount", true, props);
 		break;
 	}
 
@@ -981,205 +981,205 @@ bool setting_shape_type_modified(obs_properties_t *props, obs_property_t *p, obs
 	bool relative = obs_data_get_bool(settings, "shape_relative");
 	switch (shape_type) {
 	case SHAPE_RECTANGLE:
-		mask_setting_visibility("rectangle_width", true, props);
-		mask_setting_visibility("rectangle_height", true, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", true, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
+		setting_visibility("rectangle_width", true, props);
+		setting_visibility("rectangle_height", true, props);
+		setting_visibility("shape_ellipse_a", false, props);
+		setting_visibility("shape_ellipse_b", false, props);
+		setting_visibility("shape_star_num_points", false, props);
+		setting_visibility("shape_star_outer_radius", false, props);
+		setting_visibility("shape_star_inner_radius", false, props);
+		setting_visibility("circle_radius", false, props);
+		setting_visibility("shape_num_sides", false, props);
+		setting_visibility("shape_corner_radius", false, props);
+		setting_visibility("star_corner_radius", false, props);
+		setting_visibility("heart_size", false, props);
+		setting_visibility("shape_rotation", true, props);
+		setting_visibility("rectangle_rounded_corners_group", true, props);
+		setting_visibility("super_mode", false, props);
+		setting_visibility("super_info", false, props);
+		setting_visibility("super_squircle_size", false, props);
+		setting_visibility("super_squircle_curvature", false, props);
+		setting_visibility("super_width", false, props);
+		setting_visibility("super_height", false, props);
+		setting_visibility("super_m", false, props);
+		setting_visibility("super_n1", false, props);
+		setting_visibility("super_n2", false, props);
+		setting_visibility("super_n3", false, props);
 
-		mask_setting_visibility("shape_feather_group", true, props);
+		setting_visibility("shape_feather_group", true, props);
 		break;
 	case SHAPE_CIRCLE:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", true, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", false, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
+		setting_visibility("rectangle_width", false, props);
+		setting_visibility("rectangle_height", false, props);
+		setting_visibility("circle_radius", true, props);
+		setting_visibility("shape_ellipse_a", false, props);
+		setting_visibility("shape_ellipse_b", false, props);
+		setting_visibility("shape_star_num_points", false, props);
+		setting_visibility("shape_star_outer_radius", false, props);
+		setting_visibility("shape_star_inner_radius", false, props);
+		setting_visibility("shape_corner_radius", false, props);
+		setting_visibility("star_corner_radius", false, props);
+		setting_visibility("heart_size", false, props);
+		setting_visibility("shape_rotation", false, props);
+		setting_visibility("shape_num_sides", false, props);
+		setting_visibility("rectangle_rounded_corners_group", false, props);
+		setting_visibility("super_mode", false, props);
+		setting_visibility("super_info", false, props);
+		setting_visibility("super_squircle_size", false, props);
+		setting_visibility("super_squircle_curvature", false, props);
+		setting_visibility("super_width", false, props);
+		setting_visibility("super_height", false, props);
+		setting_visibility("super_m", false, props);
+		setting_visibility("super_n1", false, props);
+		setting_visibility("super_n2", false, props);
+		setting_visibility("super_n3", false, props);
+		setting_visibility("shape_feather_group", true, props);
 		break;
 	case SHAPE_ELLIPSE:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_ellipse_a", true, props);
-		mask_setting_visibility("shape_ellipse_b", true, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
+		setting_visibility("rectangle_width", false, props);
+		setting_visibility("rectangle_height", false, props);
+		setting_visibility("circle_radius", false, props);
+		setting_visibility("shape_ellipse_a", true, props);
+		setting_visibility("shape_ellipse_b", true, props);
+		setting_visibility("shape_star_num_points", false, props);
+		setting_visibility("shape_star_outer_radius", false, props);
+		setting_visibility("shape_star_inner_radius", false, props);
+		setting_visibility("shape_corner_radius", false, props);
+		setting_visibility("star_corner_radius", false, props);
+		setting_visibility("heart_size", false, props);
+		setting_visibility("shape_rotation", true, props);
+		setting_visibility("shape_num_sides", false, props);
+		setting_visibility("rectangle_rounded_corners_group", false, props);
+		setting_visibility("super_mode", false, props);
+		setting_visibility("super_info", false, props);
+		setting_visibility("super_squircle_size", false, props);
+		setting_visibility("super_squircle_curvature", false, props);
+		setting_visibility("super_width", false, props);
+		setting_visibility("super_height", false, props);
+		setting_visibility("super_m", false, props);
+		setting_visibility("super_n1", false, props);
+		setting_visibility("super_n2", false, props);
+		setting_visibility("super_n3", false, props);
+		setting_visibility("shape_feather_group", true, props);
 		break;
 	case SHAPE_POLYGON:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", true, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_num_sides", true, props);
-		mask_setting_visibility("shape_corner_radius", true, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
+		setting_visibility("rectangle_width", false, props);
+		setting_visibility("rectangle_height", false, props);
+		setting_visibility("circle_radius", true, props);
+		setting_visibility("shape_ellipse_a", false, props);
+		setting_visibility("shape_ellipse_b", false, props);
+		setting_visibility("shape_star_num_points", false, props);
+		setting_visibility("shape_star_outer_radius", false, props);
+		setting_visibility("shape_star_inner_radius", false, props);
+		setting_visibility("shape_num_sides", true, props);
+		setting_visibility("shape_corner_radius", true, props);
+		setting_visibility("star_corner_radius", false, props);
+		setting_visibility("heart_size", false, props);
+		setting_visibility("shape_rotation", true, props);
+		setting_visibility("rectangle_rounded_corners_group", false, props);
+		setting_visibility("super_mode", false, props);
+		setting_visibility("super_info", false, props);
+		setting_visibility("super_squircle_size", false, props);
+		setting_visibility("super_squircle_curvature", false, props);
+		setting_visibility("super_width", false, props);
+		setting_visibility("super_height", false, props);
+		setting_visibility("super_m", false, props);
+		setting_visibility("super_n1", false, props);
+		setting_visibility("super_n2", false, props);
+		setting_visibility("super_n3", false, props);
+		setting_visibility("shape_feather_group", true, props);
 		break;
 	case SHAPE_STAR:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", true, props);
-		mask_setting_visibility("shape_star_outer_radius", true, props);
-		mask_setting_visibility("shape_star_inner_radius", true, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", true, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
+		setting_visibility("rectangle_width", false, props);
+		setting_visibility("rectangle_height", false, props);
+		setting_visibility("circle_radius", false, props);
+		setting_visibility("shape_ellipse_a", false, props);
+		setting_visibility("shape_ellipse_b", false, props);
+		setting_visibility("shape_star_num_points", true, props);
+		setting_visibility("shape_star_outer_radius", true, props);
+		setting_visibility("shape_star_inner_radius", true, props);
+		setting_visibility("shape_num_sides", false, props);
+		setting_visibility("shape_corner_radius", false, props);
+		setting_visibility("star_corner_radius", true, props);
+		setting_visibility("heart_size", false, props);
+		setting_visibility("shape_rotation", true, props);
+		setting_visibility("rectangle_rounded_corners_group", false, props);
+		setting_visibility("super_mode", false, props);
+		setting_visibility("super_info", false, props);
+		setting_visibility("super_squircle_size", false, props);
+		setting_visibility("super_squircle_curvature", false, props);
+		setting_visibility("super_width", false, props);
+		setting_visibility("super_height", false, props);
+		setting_visibility("super_m", false, props);
+		setting_visibility("super_n1", false, props);
+		setting_visibility("super_n2", false, props);
+		setting_visibility("super_n3", false, props);
+		setting_visibility("shape_feather_group", true, props);
 		break;
 	case SHAPE_HEART:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", true, props);
-		mask_setting_visibility("heart_size", true, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", false, props);
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
-		mask_setting_visibility("shape_feather_group", true, props);
+		setting_visibility("rectangle_width", false, props);
+		setting_visibility("rectangle_height", false, props);
+		setting_visibility("circle_radius", false, props);
+		setting_visibility("shape_ellipse_a", false, props);
+		setting_visibility("shape_ellipse_b", false, props);
+		setting_visibility("shape_star_num_points", false, props);
+		setting_visibility("shape_star_outer_radius", false, props);
+		setting_visibility("shape_star_inner_radius", false, props);
+		setting_visibility("shape_corner_radius", false, props);
+		setting_visibility("star_corner_radius", true, props);
+		setting_visibility("heart_size", true, props);
+		setting_visibility("shape_rotation", true, props);
+		setting_visibility("shape_num_sides", false, props);
+		setting_visibility("rectangle_rounded_corners_group", false, props);
+		setting_visibility("super_mode", false, props);
+		setting_visibility("super_info", false, props);
+		setting_visibility("super_squircle_size", false, props);
+		setting_visibility("super_squircle_curvature", false, props);
+		setting_visibility("super_width", false, props);
+		setting_visibility("super_height", false, props);
+		setting_visibility("super_m", false, props);
+		setting_visibility("super_n1", false, props);
+		setting_visibility("super_n2", false, props);
+		setting_visibility("super_n3", false, props);
+		setting_visibility("shape_feather_group", true, props);
 		break;
 	case SHAPE_SUPERFORMULA:
-		mask_setting_visibility("rectangle_width", false, props);
-		mask_setting_visibility("rectangle_height", false, props);
-		mask_setting_visibility("circle_radius", false, props);
-		mask_setting_visibility("shape_ellipse_a", false, props);
-		mask_setting_visibility("shape_ellipse_b", false, props);
-		mask_setting_visibility("shape_star_num_points", false, props);
-		mask_setting_visibility("shape_star_outer_radius", false, props);
-		mask_setting_visibility("shape_star_inner_radius", false, props);
-		mask_setting_visibility("shape_corner_radius", false, props);
-		mask_setting_visibility("star_corner_radius", false, props);
-		mask_setting_visibility("heart_size", false, props);
-		mask_setting_visibility("shape_rotation", true, props);
-		mask_setting_visibility("shape_num_sides", false, props);
-		mask_setting_visibility("rectangle_rounded_corners_group", false, props);
-		mask_setting_visibility("super_mode", true, props);
-		mask_setting_visibility("super_info", true, props);
-		mask_setting_visibility("super_width", true, props);
-		mask_setting_visibility("super_height", true, props);
-		mask_setting_visibility("super_m", true, props);
-		mask_setting_visibility("super_n1", true, props);
-		mask_setting_visibility("super_n2", true, props);
-		mask_setting_visibility("super_n3", true, props);
+		setting_visibility("rectangle_width", false, props);
+		setting_visibility("rectangle_height", false, props);
+		setting_visibility("circle_radius", false, props);
+		setting_visibility("shape_ellipse_a", false, props);
+		setting_visibility("shape_ellipse_b", false, props);
+		setting_visibility("shape_star_num_points", false, props);
+		setting_visibility("shape_star_outer_radius", false, props);
+		setting_visibility("shape_star_inner_radius", false, props);
+		setting_visibility("shape_corner_radius", false, props);
+		setting_visibility("star_corner_radius", false, props);
+		setting_visibility("heart_size", false, props);
+		setting_visibility("shape_rotation", true, props);
+		setting_visibility("shape_num_sides", false, props);
+		setting_visibility("rectangle_rounded_corners_group", false, props);
+		setting_visibility("super_mode", true, props);
+		setting_visibility("super_info", true, props);
+		setting_visibility("super_width", true, props);
+		setting_visibility("super_height", true, props);
+		setting_visibility("super_m", true, props);
+		setting_visibility("super_n1", true, props);
+		setting_visibility("super_n2", true, props);
+		setting_visibility("super_n3", true, props);
 		setting_super_mode_modified(props, p, settings);
 
-		mask_setting_visibility("shape_feather_group", false, props);
+		setting_visibility("shape_feather_group", false, props);
 
 		break;
 	}
-	mask_setting_visibility("source_zoom", effect_type == MASK_EFFECT_ALPHA, props);
+	setting_visibility("source_zoom", effect_type == MASK_EFFECT_ALPHA, props);
 	obs_property_t *group = obs_properties_get(props, "rectangle_source_group");
 	const char *group_name =
 		effect_type == MASK_EFFECT_ALPHA && relative ? obs_module_text("MaskFilter.Shape.Rectangle.SourceGroup")
 		: effect_type == MASK_EFFECT_ALPHA ? obs_module_text("MaskFilter.Shape.Rectangle.MaskGeometryGroup")
 						   : obs_module_text("MaskFilter.Shape.Rectangle.GeometryGroup");
 	obs_property_set_description(group, group_name);
-	mask_setting_visibility("shape_relative", effect_type == MASK_EFFECT_ALPHA, props);
+	setting_visibility("shape_relative", effect_type == MASK_EFFECT_ALPHA, props);
 	setting_shape_corner_style_modified(props, p, settings);
 	return true;
 }
@@ -1195,52 +1195,52 @@ bool setting_super_mode_modified(obs_properties_t *props, obs_property_t *p, obs
 
 	switch (mode) {
 	case SHAPE_SUPER_SQUIRCLE:
-		mask_setting_visibility("super_squircle_size", true, props);
-		mask_setting_visibility("super_squircle_curvature", true, props);
+		setting_visibility("super_squircle_size", true, props);
+		setting_visibility("super_squircle_curvature", true, props);
 
-		mask_setting_visibility("super_ellipse_width", false, props);
-		mask_setting_visibility("super_ellipse_height", false, props);
-		mask_setting_visibility("super_ellipse_curvature", false, props);
+		setting_visibility("super_ellipse_width", false, props);
+		setting_visibility("super_ellipse_height", false, props);
+		setting_visibility("super_ellipse_curvature", false, props);
 
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
+		setting_visibility("super_info", false, props);
+		setting_visibility("super_width", false, props);
+		setting_visibility("super_height", false, props);
+		setting_visibility("super_m", false, props);
+		setting_visibility("super_n1", false, props);
+		setting_visibility("super_n2", false, props);
+		setting_visibility("super_n3", false, props);
 		break;
 	case SHAPE_SUPER_SUPERELLIPSE:
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
+		setting_visibility("super_squircle_size", false, props);
+		setting_visibility("super_squircle_curvature", false, props);
 
-		mask_setting_visibility("super_ellipse_width", true, props);
-		mask_setting_visibility("super_ellipse_height", true, props);
-		mask_setting_visibility("super_ellipse_curvature", true, props);
+		setting_visibility("super_ellipse_width", true, props);
+		setting_visibility("super_ellipse_height", true, props);
+		setting_visibility("super_ellipse_curvature", true, props);
 
-		mask_setting_visibility("super_info", false, props);
-		mask_setting_visibility("super_width", false, props);
-		mask_setting_visibility("super_height", false, props);
-		mask_setting_visibility("super_m", false, props);
-		mask_setting_visibility("super_n1", false, props);
-		mask_setting_visibility("super_n2", false, props);
-		mask_setting_visibility("super_n3", false, props);
+		setting_visibility("super_info", false, props);
+		setting_visibility("super_width", false, props);
+		setting_visibility("super_height", false, props);
+		setting_visibility("super_m", false, props);
+		setting_visibility("super_n1", false, props);
+		setting_visibility("super_n2", false, props);
+		setting_visibility("super_n3", false, props);
 		break;
 	case SHAPE_SUPER_SUPERFORMULA:
-		mask_setting_visibility("super_squircle_size", false, props);
-		mask_setting_visibility("super_squircle_curvature", false, props);
+		setting_visibility("super_squircle_size", false, props);
+		setting_visibility("super_squircle_curvature", false, props);
 
-		mask_setting_visibility("super_ellipse_width", false, props);
-		mask_setting_visibility("super_ellipse_height", false, props);
-		mask_setting_visibility("super_ellipse_curvature", false, props);
+		setting_visibility("super_ellipse_width", false, props);
+		setting_visibility("super_ellipse_height", false, props);
+		setting_visibility("super_ellipse_curvature", false, props);
 
-		mask_setting_visibility("super_info", true, props);
-		mask_setting_visibility("super_width", true, props);
-		mask_setting_visibility("super_height", true, props);
-		mask_setting_visibility("super_m", true, props);
-		mask_setting_visibility("super_n1", true, props);
-		mask_setting_visibility("super_n2", true, props);
-		mask_setting_visibility("super_n3", true, props);
+		setting_visibility("super_info", true, props);
+		setting_visibility("super_width", true, props);
+		setting_visibility("super_height", true, props);
+		setting_visibility("super_m", true, props);
+		setting_visibility("super_n1", true, props);
+		setting_visibility("super_n2", true, props);
+		setting_visibility("super_n3", true, props);
 		break;
 	}
 
@@ -1257,9 +1257,9 @@ bool setting_shape_relative_modified(obs_properties_t *props, obs_property_t *p,
 	bool relative = obs_data_get_bool(settings, "shape_relative");
 	uint32_t mask_effect = (uint32_t)obs_data_get_int(settings, "mask_effect");
 	if (relative && mask_effect == MASK_EFFECT_ALPHA) {
-		mask_setting_visibility("scale_position_group", true, props);
+		setting_visibility("scale_position_group", true, props);
 	} else {
-		mask_setting_visibility("scale_position_group", false, props);
+		setting_visibility("scale_position_group", false, props);
 	}
 	setting_shape_type_modified(props, p, settings);
 	return true;
@@ -1277,26 +1277,26 @@ static bool setting_corner_type_modified(obs_properties_t *props, obs_property_t
 	bool squircle = false;
 	switch (corner_type) {
 	case MASK_CORNER_UNIFORM:
-		mask_setting_visibility("rectangle_corner_radius", true, props);
-		mask_setting_visibility("rectangle_corner_radius_tl", false, props);
-		mask_setting_visibility("rectangle_corner_radius_tr", false, props);
-		mask_setting_visibility("rectangle_corner_radius_bl", false, props);
-		mask_setting_visibility("rectangle_corner_radius_br", false, props);
-		mask_setting_visibility("rectangle_corner_style", true, props);
+		setting_visibility("rectangle_corner_radius", true, props);
+		setting_visibility("rectangle_corner_radius_tl", false, props);
+		setting_visibility("rectangle_corner_radius_tr", false, props);
+		setting_visibility("rectangle_corner_radius_bl", false, props);
+		setting_visibility("rectangle_corner_radius_br", false, props);
+		setting_visibility("rectangle_corner_style", true, props);
 		for (size_t i = 0; i < OBS_COUNTOF(custom_styles); i++) {
-			mask_setting_visibility(custom_styles[i], false, props);
+			setting_visibility(custom_styles[i], false, props);
 		}
 		squircle = obs_data_get_int(settings, "rectangle_corner_style") == MASK_CORNER_STYLE_SQUIRCLE;
 		break;
 	case MASK_CORNER_CUSTOM:
-		mask_setting_visibility("rectangle_corner_radius", false, props);
-		mask_setting_visibility("rectangle_corner_radius_tl", true, props);
-		mask_setting_visibility("rectangle_corner_radius_tr", true, props);
-		mask_setting_visibility("rectangle_corner_radius_bl", true, props);
-		mask_setting_visibility("rectangle_corner_radius_br", true, props);
-		mask_setting_visibility("rectangle_corner_style", false, props);
+		setting_visibility("rectangle_corner_radius", false, props);
+		setting_visibility("rectangle_corner_radius_tl", true, props);
+		setting_visibility("rectangle_corner_radius_tr", true, props);
+		setting_visibility("rectangle_corner_radius_bl", true, props);
+		setting_visibility("rectangle_corner_radius_br", true, props);
+		setting_visibility("rectangle_corner_style", false, props);
 		for (size_t i = 0; i < OBS_COUNTOF(custom_styles); i++) {
-			mask_setting_visibility(custom_styles[i], true, props);
+			setting_visibility(custom_styles[i], true, props);
 			squircle = squircle ||
 				   obs_data_get_int(settings, custom_styles[i]) == MASK_CORNER_STYLE_SQUIRCLE;
 		}
@@ -1304,7 +1304,7 @@ static bool setting_corner_type_modified(obs_properties_t *props, obs_property_t
 	default:
 		return false;
 	}
-	mask_setting_visibility("rectangle_squircle_exponent", squircle, props);
+	setting_visibility("rectangle_squircle_exponent", squircle, props);
 	return true;
 }
 
@@ -1317,8 +1317,8 @@ static bool setting_shape_corner_style_modified(obs_properties_t *props, obs_pro
 	uint32_t shape_type = (uint32_t)obs_data_get_int(settings, "shape_type");
 	bool has_corners = shape_type == SHAPE_POLYGON || shape_type == SHAPE_STAR || shape_type == SHAPE_HEART;
 	bool squircle = obs_data_get_int(settings, "shape_corner_style") == MASK_CORNER_STYLE_SQUIRCLE;
-	mask_setting_visibility("shape_corner_style", has_corners, props);
-	mask_setting_visibility("shape_squircle_exponent", has_corners && squircle, props);
+	setting_visibility("shape_corner_style", has_corners, props);
+	setting_visibility("shape_squircle_exponent", has_corners && squircle, props);
 	return true;
 }
 
@@ -2199,7 +2199,7 @@ static void load_rectangle_mask_effect(mask_shape_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/rectangular-mask.effect";
 
-	data->effect_rectangle_mask = mask_load_shader_effect(data->effect_rectangle_mask, effect_file_path);
+	data->effect_rectangle_mask = load_shader_effect(data->effect_rectangle_mask, effect_file_path);
 	if (data->effect_rectangle_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_rectangle_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -2271,7 +2271,7 @@ static void load_circle_mask_effect(mask_shape_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/circle-mask.effect";
 
-	data->effect_circle_mask = mask_load_shader_effect(data->effect_circle_mask, effect_file_path);
+	data->effect_circle_mask = load_shader_effect(data->effect_circle_mask, effect_file_path);
 	if (data->effect_circle_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_circle_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -2323,7 +2323,7 @@ static void load_ellipse_mask_effect(mask_shape_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/ellipse-mask.effect";
 
-	data->effect_ellipse_mask = mask_load_shader_effect(data->effect_ellipse_mask, effect_file_path);
+	data->effect_ellipse_mask = load_shader_effect(data->effect_ellipse_mask, effect_file_path);
 	if (data->effect_ellipse_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_ellipse_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -2379,7 +2379,7 @@ static void load_star_mask_effect(mask_shape_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/star-mask.effect";
 
-	data->effect_star_mask = mask_load_shader_effect(data->effect_star_mask, effect_file_path);
+	data->effect_star_mask = load_shader_effect(data->effect_star_mask, effect_file_path);
 	if (data->effect_star_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_star_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -2449,7 +2449,7 @@ static void load_polygon_mask_effect(mask_shape_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/polygon-mask.effect";
 
-	data->effect_polygon_mask = mask_load_shader_effect(data->effect_polygon_mask, effect_file_path);
+	data->effect_polygon_mask = load_shader_effect(data->effect_polygon_mask, effect_file_path);
 	if (data->effect_polygon_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_polygon_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -2519,7 +2519,7 @@ static void load_heart_mask_effect(mask_shape_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/heart-mask.effect";
 
-	data->effect_heart_mask = mask_load_shader_effect(data->effect_heart_mask, effect_file_path);
+	data->effect_heart_mask = load_shader_effect(data->effect_heart_mask, effect_file_path);
 	if (data->effect_heart_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_heart_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -2581,7 +2581,7 @@ static void load_super_mask_effect(mask_shape_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/superformula-mask.effect";
 
-	data->effect_super_mask = mask_load_shader_effect(data->effect_super_mask, effect_file_path);
+	data->effect_super_mask = load_shader_effect(data->effect_super_mask, effect_file_path);
 	if (data->effect_super_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_super_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {

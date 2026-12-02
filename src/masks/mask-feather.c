@@ -69,7 +69,7 @@ static void load_feather_mask_effect(mask_feather_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/feather-mask.effect";
 
-	data->effect_feather_mask = mask_load_shader_effect(data->effect_feather_mask, effect_file_path);
+	data->effect_feather_mask = load_shader_effect(data->effect_feather_mask, effect_file_path);
 	if (data->effect_feather_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_feather_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -93,7 +93,7 @@ static void load_jump_flood_sdf_effect(mask_feather_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/jump-flood.effect";
 
-	data->effect_jump_flood_sdf = mask_load_shader_effect(data->effect_jump_flood_sdf, effect_file_path);
+	data->effect_jump_flood_sdf = load_shader_effect(data->effect_jump_flood_sdf, effect_file_path);
 	if (data->effect_jump_flood_sdf) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_jump_flood_sdf);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -174,7 +174,7 @@ static void render_jf_inner_threshold(mask_feather_data_t *data, base_filter_dat
 		return;
 	}
 
-	data->buffer_a = mask_create_or_reset_texrender_high(data->buffer_a);
+	data->buffer_a = create_or_reset_texrender(data->buffer_a, GS_RG32F);
 
 	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
 	gs_effect_set_texture(image, input_texture);
@@ -186,7 +186,7 @@ static void render_jf_inner_threshold(mask_feather_data_t *data, base_filter_dat
 		gs_effect_set_vec2(data->param_jf_uv_size, &uv_size);
 	}
 
-	mask_set_blending_parameters();
+	set_blending_parameters();
 
 	const char *technique = "DrawThresholdInner";
 
@@ -228,7 +228,7 @@ static void render_jf_passes_inner(mask_feather_data_t *data, base_filter_data_t
 			return;
 		}
 
-		data->buffer_b = mask_create_or_reset_texrender_high(data->buffer_b);
+		data->buffer_b = create_or_reset_texrender(data->buffer_b, GS_RG32F);
 
 		gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
 		gs_effect_set_texture(image, input_texture);
@@ -246,7 +246,7 @@ static void render_jf_passes_inner(mask_feather_data_t *data, base_filter_data_t
 			gs_effect_set_vec2(data->param_jf_uv_size, &uv_size);
 		}
 
-		mask_set_blending_parameters();
+		set_blending_parameters();
 
 		if (gs_texrender_begin(data->buffer_b, base->width, base->height)) {
 			gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);

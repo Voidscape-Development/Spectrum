@@ -2,7 +2,7 @@
 
 #include <math.h>
 #include <obs-module.h>
-#include "../obs-utils.h"
+#include "../../common/obs-utils.h"
 
 struct alpha_blur_data;
 typedef struct alpha_blur_data alpha_blur_data_t;

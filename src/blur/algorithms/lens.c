@@ -102,11 +102,11 @@ void blur_fx_set_linear_common(blur_filter_data_t *data, gs_effect_t *effect, ui
 gs_texture_t *blur_fx_draw(gs_effect_t *effect, const char *technique, gs_texrender_t **texrender,
 			   enum gs_color_format format, uint32_t width, uint32_t height)
 {
-	*texrender = blur_create_or_reset_texrender(*texrender, format);
+	*texrender = create_or_reset_texrender(*texrender, format);
 
 	const bool previous_srgb = gs_framebuffer_srgb_enabled();
 	gs_enable_framebuffer_srgb(false);
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
 	bool rendered = false;
 	if (gs_texrender_begin(*texrender, width, height)) {
@@ -124,8 +124,8 @@ gs_texture_t *blur_fx_draw(gs_effect_t *effect, const char *technique, gs_texren
 
 void blur_passthrough(blur_filter_data_t *data, gs_texture_t *texture)
 {
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-	blur_texrender_set_texture(texture, data->output_texrender);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+	texrender_set_texture(texture, data->output_texrender);
 }
 
 /* ------------------------------------------------------------------------

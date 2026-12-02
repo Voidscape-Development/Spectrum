@@ -43,9 +43,9 @@ void render_video_temporal(blur_filter_data_t *data)
 		gs_effect_set_texture(data->param_temporal_prior_image, prior_texture);
 	}
 
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
 	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -59,8 +59,8 @@ void render_video_temporal(blur_filter_data_t *data)
 	// Keep this frame's result as next frame's history.
 	gs_texture_t *result = gs_texrender_get_texture(data->output_texrender);
 	if (result) {
-		data->temporal_history = blur_create_or_reset_texrender(data->temporal_history, data->color_format);
-		blur_texrender_set_texture(result, data->temporal_history);
+		data->temporal_history = create_or_reset_texrender(data->temporal_history, data->color_format);
+		texrender_set_texture(result, data->temporal_history);
 		data->temporal_prior_stored = true;
 	}
 }

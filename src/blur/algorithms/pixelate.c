@@ -52,8 +52,8 @@ void render_video_pixelate(blur_filter_data_t *data)
 	const float radius = get_pixel_size(data);
 
 	if (radius < MIN_PIXELATE_BLUR_SIZE) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -111,9 +111,9 @@ void render_video_pixelate(blur_filter_data_t *data)
 		gs_effect_set_float(data->param_pixel_time, data->time);
 	}
 
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
 	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);

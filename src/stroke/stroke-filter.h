@@ -3,7 +3,7 @@
 #include <obs-module.h>
 
 #include "stroke-types.h"
-#include "obs-utils.h"
+#include "../common/obs-utils.h"
 
 static const char *stroke_filter_name(void *unused);
 static void *stroke_filter_create(obs_data_t *settings, obs_source_t *source);

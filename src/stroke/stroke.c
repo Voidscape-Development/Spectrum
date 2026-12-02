@@ -6,7 +6,7 @@ void load_jump_flood_sdf_effect(stroke_filter_data_t *filter)
 {
 	const char *effect_file_path = filter->is_source ? "/shaders/stroke/jump-flood-sdf-source.effect"
 							 : "/shaders/stroke/jump-flood-sdf.effect";
-	filter->effect_jump_flood_sdf = stroke_load_shader_effect(filter->effect_jump_flood_sdf, effect_file_path);
+	filter->effect_jump_flood_sdf = load_shader_effect(filter->effect_jump_flood_sdf, effect_file_path);
 	if (filter->effect_jump_flood_sdf) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_jump_flood_sdf);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -92,7 +92,7 @@ void render_padded_input(stroke_filter_data_t *data)
 		data->source_height = source_height;
 
 		// Set up our input_texrender to catch the output texture.
-		data->input_texrender = stroke_create_or_reset_texrender(data->input_texrender);
+		data->input_texrender = create_or_reset_texrender(data->input_texrender, GS_RGBA);
 		data->input_texture_generated = false;
 		// Start the rendering process with our correct color space params,
 		// And set up your texrender to recieve the created texture.
@@ -146,7 +146,7 @@ void render_padded_input(stroke_filter_data_t *data)
 		const enum gs_color_format format = gs_get_format_from_space(source_space);
 
 		// Set up our input_texrender to catch the output texture.
-		data->input_texrender = create_or_reset_texrender_format(data->input_texrender, format);
+		data->input_texrender = create_or_reset_texrender(data->input_texrender, format);
 		data->input_texture_generated = false;
 
 		// Start the rendering process with our correct color space params,
@@ -396,7 +396,7 @@ void render_jf_distance(stroke_filter_data_t *data)
 
 	// Float output so contour falloff gradients can be dithered on output
 	// instead of being quantised (banded) here.
-	data->output_texrender = create_or_reset_texrender_format(data->output_texrender, GS_RGBA16F);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, GS_RGBA16F);
 
 	if (data->param_distance_field) {
 		gs_effect_set_texture(data->param_distance_field, field_texture);
@@ -504,7 +504,7 @@ void render_jf_distance(stroke_filter_data_t *data)
 		gs_effect_set_vec2(data->param_stroke_uv_size, &uv_size);
 	}
 
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 
 	const char *render = data->stroke_position == STROKE_POSITION_OUTER ||
 					     data->stroke_position == STROKE_POSITION_INNER

@@ -37,7 +37,6 @@ static bool setting_blur_types_modified(void *data, obs_properties_t *props, obs
 static bool setting_pixelate_animate_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings);
 static bool setting_effect_mask_source_filter_modified(obs_properties_t *props, obs_property_t *p,
 						       obs_data_t *settings);
-static void blur_setting_visibility(const char *prop_name, bool visible, obs_properties_t *props);
 static void set_blur_radius_settings(const char *name, float min_val, float max_val, float step_size,
 				     obs_properties_t *props);
 static bool settings_blur_area(obs_properties_t *props, obs_data_t *settings);
@@ -356,7 +355,7 @@ gs_texture_t *render_source_to_texrender(obs_source_t *source, gs_texrender_t **
 	if (width == 0 || height == 0)
 		return NULL;
 
-	*texrender = blur_create_or_reset_texrender(*texrender, gs_get_format_from_space(space));
+	*texrender = create_or_reset_texrender(*texrender, gs_get_format_from_space(space));
 
 	bool rendered = false;
 	gs_blend_state_push();
@@ -626,7 +625,7 @@ static bool get_input_source(blur_filter_data_t *filter)
 	filter->color_space = space;
 	filter->color_format = format;
 
-	filter->input_texrender = blur_create_or_reset_texrender(filter->input_texrender, format);
+	filter->input_texrender = create_or_reset_texrender(filter->input_texrender, format);
 
 	if (!obs_source_process_filter_begin_with_color_space(filter->context, format, space,
 							      OBS_ALLOW_DIRECT_RENDERING)) {
@@ -637,7 +636,7 @@ static bool get_input_source(blur_filter_data_t *filter)
 		return false;
 	}
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 	gs_ortho(0.0f, (float)filter->width, 0.0f, (float)filter->height, -100.0f, 100.0f);
 	// The incoming source is pre-multiplied alpha, so use the
 	// OBS default effect "DrawAlphaDivide" technique to convert
@@ -745,7 +744,7 @@ gs_texture_t *blend_composite(gs_texture_t *texture, blur_filter_data_t *data)
 	if (!background)
 		return texture;
 
-	data->composite_render = blur_create_or_reset_texrender(data->composite_render, data->color_format);
+	data->composite_render = create_or_reset_texrender(data->composite_render, data->color_format);
 
 	// Composite in linear light: decode both inputs, re-encode on write.
 	const bool previous_srgb = gs_framebuffer_srgb_enabled();
@@ -756,7 +755,7 @@ gs_texture_t *blend_composite(gs_texture_t *texture, blur_filter_data_t *data)
 	if (data->param_background)
 		gs_effect_set_texture_srgb(data->param_background, background);
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 	if (gs_texrender_begin(data->composite_render, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
 		while (gs_effect_loop(data->composite_effect, "Draw"))
@@ -825,9 +824,9 @@ static void draw_mask_pass(blur_filter_data_t *filter)
 	const bool previous_srgb = gs_framebuffer_srgb_enabled();
 	if (filter->mask_as_map)
 		gs_enable_framebuffer_srgb(false);
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
-	*target = blur_create_or_reset_texrender(*target, format);
+	*target = create_or_reset_texrender(*target, format);
 
 	if (gs_texrender_begin(*target, filter->width, filter->height)) {
 		gs_ortho(0.0f, (float)filter->width, 0.0f, (float)filter->height, -100.0f, 100.0f);
@@ -1106,8 +1105,8 @@ static obs_properties_t *blur_filter_properties(void *data)
 	obs_property_set_modified_callback(p, setting_lens_modified);
 	p = obs_properties_add_list(depth, "depth_source", obs_module_text("BlurFilter.Depth.Source"),
 				    OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(blur_add_source_to_list, p);
-	obs_enum_scenes(blur_add_source_to_list, p);
+	obs_enum_sources(add_source_to_list, p);
+	obs_enum_scenes(add_source_to_list, p);
 	obs_property_list_insert_string(p, 0, obs_module_text("BlurFilter.Background.None"), "");
 	obs_properties_add_bool(depth, "depth_invert", obs_module_text("BlurFilter.Depth.Invert"));
 	p = obs_properties_add_list(depth, "depth_focus_mode", obs_module_text("BlurFilter.Depth.FocusMode"),
@@ -1162,8 +1161,8 @@ static obs_properties_t *blur_filter_properties(void *data)
 	obs_property_t *vector_source = obs_properties_add_list(vector_blur, "vector_source",
 								obs_module_text("BlurFilter.VectorBlur.Source"),
 								OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(blur_add_source_to_list, vector_source);
-	obs_enum_scenes(blur_add_source_to_list, vector_source);
+	obs_enum_sources(add_source_to_list, vector_source);
+	obs_enum_scenes(add_source_to_list, vector_source);
 	obs_property_list_insert_string(vector_source, 0, "", "");
 
 	obs_property_t *vector_channel = obs_properties_add_list(vector_blur, "vector_blur_channel",
@@ -1281,8 +1280,8 @@ static obs_properties_t *blur_filter_properties(void *data)
 
 	p = obs_properties_add_list(props, "background", obs_module_text("BlurFilter.Background"),
 				    OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(blur_add_source_to_list, p);
-	obs_enum_scenes(blur_add_source_to_list, p);
+	obs_enum_sources(add_source_to_list, p);
+	obs_enum_scenes(add_source_to_list, p);
 	obs_property_list_insert_string(p, 0, obs_module_text("BlurFilter.Background.None"), "");
 
 	obs_property_t *effect_mask_list = obs_properties_add_list(props, "effect_mask",
@@ -1359,8 +1358,8 @@ static obs_properties_t *blur_filter_properties(void *data)
 	obs_property_t *effect_mask_source_source = obs_properties_add_list(
 		effect_mask_source, "effect_mask_source_source", obs_module_text("BlurFilter.EffectMask.Source.Source"),
 		OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(blur_add_source_to_list, effect_mask_source_source);
-	obs_enum_scenes(blur_add_source_to_list, effect_mask_source_source);
+	obs_enum_sources(add_source_to_list, effect_mask_source_source);
+	obs_enum_scenes(add_source_to_list, effect_mask_source_source);
 	obs_property_list_insert_string(effect_mask_source_source, 0,
 					obs_module_text("BlurFilter.EffectMask.Source.None"), "");
 
@@ -1440,16 +1439,16 @@ static bool setting_effect_mask_source_filter_modified(obs_properties_t *props, 
 	int source_filter_type = (int)obs_data_get_int(settings, "effect_mask_source_filter_list");
 	switch (source_filter_type) {
 	case EFFECT_MASK_SOURCE_FILTER_SLIDERS:
-		blur_setting_visibility("effect_mask_source_filter_red", true, props);
-		blur_setting_visibility("effect_mask_source_filter_green", true, props);
-		blur_setting_visibility("effect_mask_source_filter_blue", true, props);
-		blur_setting_visibility("effect_mask_source_filter_alpha", true, props);
+		setting_visibility("effect_mask_source_filter_red", true, props);
+		setting_visibility("effect_mask_source_filter_green", true, props);
+		setting_visibility("effect_mask_source_filter_blue", true, props);
+		setting_visibility("effect_mask_source_filter_alpha", true, props);
 		break;
 	default:
-		blur_setting_visibility("effect_mask_source_filter_red", false, props);
-		blur_setting_visibility("effect_mask_source_filter_green", false, props);
-		blur_setting_visibility("effect_mask_source_filter_blue", false, props);
-		blur_setting_visibility("effect_mask_source_filter_alpha", false, props);
+		setting_visibility("effect_mask_source_filter_red", false, props);
+		setting_visibility("effect_mask_source_filter_green", false, props);
+		setting_visibility("effect_mask_source_filter_blue", false, props);
+		setting_visibility("effect_mask_source_filter_alpha", false, props);
 		break;
 	}
 	return true;
@@ -1461,12 +1460,12 @@ static bool setting_pixelate_animate_modified(obs_properties_t *props, obs_prope
 	int pixelate_type = (int)obs_data_get_int(settings, "pixelate_type");
 	if (pixelate_type == PIXELATE_TYPE_VORONOI) {
 		bool animate = obs_data_get_bool(settings, "pixelate_animate");
-		blur_setting_visibility("pixelate_time", !animate, props);
-		blur_setting_visibility("pixelate_animation_speed", animate, props);
+		setting_visibility("pixelate_time", !animate, props);
+		setting_visibility("pixelate_animation_speed", animate, props);
 	} else {
-		blur_setting_visibility("pixelate_animate", false, props);
-		blur_setting_visibility("pixelate_time", false, props);
-		blur_setting_visibility("pixelate_animation_speed", false, props);
+		setting_visibility("pixelate_animate", false, props);
+		setting_visibility("pixelate_time", false, props);
+		setting_visibility("pixelate_animation_speed", false, props);
 	}
 
 	return true;
@@ -1478,48 +1477,48 @@ static bool setting_effect_mask_modified(obs_properties_t *props, obs_property_t
 	int mask_type = (int)obs_data_get_int(settings, "effect_mask");
 	switch (mask_type) {
 	case EFFECT_MASK_TYPE_NONE:
-		blur_setting_visibility("effect_mask_crop", false, props);
-		blur_setting_visibility("effect_mask_source", false, props);
-		blur_setting_visibility("effect_mask_circle", false, props);
-		blur_setting_visibility("effect_mask_rect", false, props);
+		setting_visibility("effect_mask_crop", false, props);
+		setting_visibility("effect_mask_source", false, props);
+		setting_visibility("effect_mask_circle", false, props);
+		setting_visibility("effect_mask_rect", false, props);
 		break;
 	case EFFECT_MASK_TYPE_CROP:
-		blur_setting_visibility("effect_mask_crop", true, props);
-		blur_setting_visibility("effect_mask_source", false, props);
-		blur_setting_visibility("effect_mask_circle", false, props);
-		blur_setting_visibility("effect_mask_rect", false, props);
+		setting_visibility("effect_mask_crop", true, props);
+		setting_visibility("effect_mask_source", false, props);
+		setting_visibility("effect_mask_circle", false, props);
+		setting_visibility("effect_mask_rect", false, props);
 		break;
 	case EFFECT_MASK_TYPE_CIRCLE:
-		blur_setting_visibility("effect_mask_crop", false, props);
-		blur_setting_visibility("effect_mask_source", false, props);
-		blur_setting_visibility("effect_mask_circle", true, props);
-		blur_setting_visibility("effect_mask_rect", false, props);
+		setting_visibility("effect_mask_crop", false, props);
+		setting_visibility("effect_mask_source", false, props);
+		setting_visibility("effect_mask_circle", true, props);
+		setting_visibility("effect_mask_rect", false, props);
 		break;
 	case EFFECT_MASK_TYPE_RECT:
-		blur_setting_visibility("effect_mask_crop", false, props);
-		blur_setting_visibility("effect_mask_source", false, props);
-		blur_setting_visibility("effect_mask_circle", false, props);
-		blur_setting_visibility("effect_mask_rect", true, props);
+		setting_visibility("effect_mask_crop", false, props);
+		setting_visibility("effect_mask_source", false, props);
+		setting_visibility("effect_mask_circle", false, props);
+		setting_visibility("effect_mask_rect", true, props);
 		break;
 	case EFFECT_MASK_TYPE_SOURCE:
-		blur_setting_visibility("effect_mask_crop", false, props);
-		blur_setting_visibility("effect_mask_source", true, props);
-		blur_setting_visibility("effect_mask_circle", false, props);
-		blur_setting_visibility("effect_mask_rect", false, props);
-		blur_setting_visibility("effect_mask_source_file", false, props);
-		blur_setting_visibility("effect_mask_source_source", true, props);
+		setting_visibility("effect_mask_crop", false, props);
+		setting_visibility("effect_mask_source", true, props);
+		setting_visibility("effect_mask_circle", false, props);
+		setting_visibility("effect_mask_rect", false, props);
+		setting_visibility("effect_mask_source_file", false, props);
+		setting_visibility("effect_mask_source_source", true, props);
 		{
 			obs_property_t *prop = obs_properties_get(props, "effect_mask_source");
 			obs_property_set_description(prop, obs_module_text("BlurFilter.EffectMask.SourceParameters"));
 		}
 		break;
 	case EFFECT_MASK_TYPE_IMAGE:
-		blur_setting_visibility("effect_mask_crop", false, props);
-		blur_setting_visibility("effect_mask_source", true, props);
-		blur_setting_visibility("effect_mask_circle", false, props);
-		blur_setting_visibility("effect_mask_rect", false, props);
-		blur_setting_visibility("effect_mask_source_file", true, props);
-		blur_setting_visibility("effect_mask_source_source", false, props);
+		setting_visibility("effect_mask_crop", false, props);
+		setting_visibility("effect_mask_source", true, props);
+		setting_visibility("effect_mask_circle", false, props);
+		setting_visibility("effect_mask_rect", false, props);
+		setting_visibility("effect_mask_source_file", true, props);
+		setting_visibility("effect_mask_source_source", false, props);
 		{
 			obs_property_t *prop = obs_properties_get(props, "effect_mask_source");
 			obs_property_set_description(prop, obs_module_text("BlurFilter.EffectMask.ImageParameters"));
@@ -1537,20 +1536,20 @@ static bool setting_blur_algorithm_modified(void *data, obs_properties_t *props,
 	int blur_algorithm = (int)obs_data_get_int(settings, "blur_algorithm");
 	switch (blur_algorithm) {
 	case ALGO_GAUSSIAN:
-		blur_setting_visibility("radius", true, props);
-		blur_setting_visibility("temporal_current_weight", false, props);
-		blur_setting_visibility("temporal_clear_threshold", false, props);
-		blur_setting_visibility("passes", false, props);
-		blur_setting_visibility("kawase_passes", false, props);
-		blur_setting_visibility("blur_type", true, props);
-		blur_setting_visibility("pixelate_type", false, props);
-		blur_setting_visibility("pixelate_smoothing_pct", false, props);
-		blur_setting_visibility("pixelate_rotation", false, props);
-		blur_setting_visibility("pixelate_origin_x", false, props);
-		blur_setting_visibility("pixelate_origin_y", false, props);
-		blur_setting_visibility("pixelate_animate", false, props);
-		blur_setting_visibility("pixelate_time", false, props);
-		blur_setting_visibility("pixelate_animation_speed", false, props);
+		setting_visibility("radius", true, props);
+		setting_visibility("temporal_current_weight", false, props);
+		setting_visibility("temporal_clear_threshold", false, props);
+		setting_visibility("passes", false, props);
+		setting_visibility("kawase_passes", false, props);
+		setting_visibility("blur_type", true, props);
+		setting_visibility("pixelate_type", false, props);
+		setting_visibility("pixelate_smoothing_pct", false, props);
+		setting_visibility("pixelate_rotation", false, props);
+		setting_visibility("pixelate_origin_x", false, props);
+		setting_visibility("pixelate_origin_y", false, props);
+		setting_visibility("pixelate_animate", false, props);
+		setting_visibility("pixelate_time", false, props);
+		setting_visibility("pixelate_animation_speed", false, props);
 
 		set_blur_radius_settings(obs_module_text("BlurFilter.Radius"), 0.0f, 80.01f, 0.1f, props);
 		set_gaussian_blur_types(props);
@@ -1560,20 +1559,20 @@ static bool setting_blur_algorithm_modified(void *data, obs_properties_t *props,
 		}
 		break;
 	case ALGO_BOX:
-		blur_setting_visibility("radius", true, props);
-		blur_setting_visibility("temporal_current_weight", false, props);
-		blur_setting_visibility("temporal_clear_threshold", false, props);
-		blur_setting_visibility("kawase_passes", false, props);
-		blur_setting_visibility("passes", true, props);
-		blur_setting_visibility("blur_type", true, props);
-		blur_setting_visibility("pixelate_type", false, props);
-		blur_setting_visibility("pixelate_smoothing_pct", false, props);
-		blur_setting_visibility("pixelate_rotation", false, props);
-		blur_setting_visibility("pixelate_origin_x", false, props);
-		blur_setting_visibility("pixelate_origin_y", false, props);
-		blur_setting_visibility("pixelate_animate", false, props);
-		blur_setting_visibility("pixelate_time", false, props);
-		blur_setting_visibility("pixelate_animation_speed", false, props);
+		setting_visibility("radius", true, props);
+		setting_visibility("temporal_current_weight", false, props);
+		setting_visibility("temporal_clear_threshold", false, props);
+		setting_visibility("kawase_passes", false, props);
+		setting_visibility("passes", true, props);
+		setting_visibility("blur_type", true, props);
+		setting_visibility("pixelate_type", false, props);
+		setting_visibility("pixelate_smoothing_pct", false, props);
+		setting_visibility("pixelate_rotation", false, props);
+		setting_visibility("pixelate_origin_x", false, props);
+		setting_visibility("pixelate_origin_y", false, props);
+		setting_visibility("pixelate_animate", false, props);
+		setting_visibility("pixelate_time", false, props);
+		setting_visibility("pixelate_animation_speed", false, props);
 
 		set_blur_radius_settings(obs_module_text("BlurFilter.Radius"), 0.0f, 100.01f, 0.1f, props);
 		set_box_blur_types(props);
@@ -1583,39 +1582,39 @@ static bool setting_blur_algorithm_modified(void *data, obs_properties_t *props,
 		}
 		break;
 	case ALGO_DUAL_KAWASE:
-		blur_setting_visibility("radius", false, props);
-		blur_setting_visibility("temporal_current_weight", false, props);
-		blur_setting_visibility("temporal_clear_threshold", false, props);
-		blur_setting_visibility("passes", false, props);
-		blur_setting_visibility("kawase_passes", true, props);
-		blur_setting_visibility("blur_type", false, props);
-		blur_setting_visibility("pixelate_type", false, props);
-		blur_setting_visibility("pixelate_smoothing_pct", false, props);
-		blur_setting_visibility("pixelate_rotation", false, props);
-		blur_setting_visibility("pixelate_origin_x", false, props);
-		blur_setting_visibility("pixelate_origin_y", false, props);
-		blur_setting_visibility("pixelate_animate", false, props);
-		blur_setting_visibility("pixelate_time", false, props);
-		blur_setting_visibility("pixelate_animation_speed", false, props);
+		setting_visibility("radius", false, props);
+		setting_visibility("temporal_current_weight", false, props);
+		setting_visibility("temporal_clear_threshold", false, props);
+		setting_visibility("passes", false, props);
+		setting_visibility("kawase_passes", true, props);
+		setting_visibility("blur_type", false, props);
+		setting_visibility("pixelate_type", false, props);
+		setting_visibility("pixelate_smoothing_pct", false, props);
+		setting_visibility("pixelate_rotation", false, props);
+		setting_visibility("pixelate_origin_x", false, props);
+		setting_visibility("pixelate_origin_y", false, props);
+		setting_visibility("pixelate_animate", false, props);
+		setting_visibility("pixelate_time", false, props);
+		setting_visibility("pixelate_animation_speed", false, props);
 		set_dual_kawase_blur_types(props);
 		obs_data_set_int(settings, "blur_type", TYPE_AREA);
 		settings_blur_area(props, settings);
 		break;
 	case ALGO_PIXELATE:
-		blur_setting_visibility("radius", true, props);
-		blur_setting_visibility("temporal_current_weight", false, props);
-		blur_setting_visibility("temporal_clear_threshold", false, props);
-		blur_setting_visibility("passes", false, props);
-		blur_setting_visibility("kawase_passes", false, props);
-		blur_setting_visibility("blur_type", false, props);
-		blur_setting_visibility("pixelate_type", true, props);
-		blur_setting_visibility("pixelate_smoothing_pct", true, props);
-		blur_setting_visibility("pixelate_rotation", true, props);
-		blur_setting_visibility("pixelate_origin_x", true, props);
-		blur_setting_visibility("pixelate_origin_y", true, props);
-		blur_setting_visibility("pixelate_animate", true, props);
-		blur_setting_visibility("pixelate_time", true, props);
-		blur_setting_visibility("pixelate_animation_speed", true, props);
+		setting_visibility("radius", true, props);
+		setting_visibility("temporal_current_weight", false, props);
+		setting_visibility("temporal_clear_threshold", false, props);
+		setting_visibility("passes", false, props);
+		setting_visibility("kawase_passes", false, props);
+		setting_visibility("blur_type", false, props);
+		setting_visibility("pixelate_type", true, props);
+		setting_visibility("pixelate_smoothing_pct", true, props);
+		setting_visibility("pixelate_rotation", true, props);
+		setting_visibility("pixelate_origin_x", true, props);
+		setting_visibility("pixelate_origin_y", true, props);
+		setting_visibility("pixelate_animate", true, props);
+		setting_visibility("pixelate_time", true, props);
+		setting_visibility("pixelate_animation_speed", true, props);
 		set_blur_radius_settings(obs_module_text("BlurFilter.Pixelate.PixelSize"), 1.0f, 1024.01f, 0.1f, props);
 		set_pixelate_blur_types(props);
 		obs_data_set_int(settings, "blur_type", TYPE_AREA);
@@ -1623,38 +1622,38 @@ static bool setting_blur_algorithm_modified(void *data, obs_properties_t *props,
 		setting_pixelate_animate_modified(props, p, settings);
 		break;
 	case ALGO_TEMPORAL:
-		blur_setting_visibility("radius", false, props);
-		blur_setting_visibility("temporal_current_weight", true, props);
-		blur_setting_visibility("temporal_clear_threshold", true, props);
-		blur_setting_visibility("kawase_passes", false, props);
-		blur_setting_visibility("passes", false, props);
-		blur_setting_visibility("blur_type", false, props);
-		blur_setting_visibility("pixelate_type", false, props);
-		blur_setting_visibility("pixelate_smoothing_pct", false, props);
-		blur_setting_visibility("pixelate_rotation", false, props);
-		blur_setting_visibility("pixelate_origin_x", false, props);
-		blur_setting_visibility("pixelate_origin_y", false, props);
-		blur_setting_visibility("pixelate_animate", false, props);
-		blur_setting_visibility("pixelate_time", false, props);
-		blur_setting_visibility("pixelate_animation_speed", false, props);
+		setting_visibility("radius", false, props);
+		setting_visibility("temporal_current_weight", true, props);
+		setting_visibility("temporal_clear_threshold", true, props);
+		setting_visibility("kawase_passes", false, props);
+		setting_visibility("passes", false, props);
+		setting_visibility("blur_type", false, props);
+		setting_visibility("pixelate_type", false, props);
+		setting_visibility("pixelate_smoothing_pct", false, props);
+		setting_visibility("pixelate_rotation", false, props);
+		setting_visibility("pixelate_origin_x", false, props);
+		setting_visibility("pixelate_origin_y", false, props);
+		setting_visibility("pixelate_animate", false, props);
+		setting_visibility("pixelate_time", false, props);
+		setting_visibility("pixelate_animation_speed", false, props);
 		break;
 	case ALGO_LENS:
 	case ALGO_FROSTED: {
 		const bool lens = blur_algorithm == ALGO_LENS;
-		blur_setting_visibility("radius", true, props);
-		blur_setting_visibility("temporal_current_weight", false, props);
-		blur_setting_visibility("temporal_clear_threshold", false, props);
-		blur_setting_visibility("passes", false, props);
-		blur_setting_visibility("kawase_passes", false, props);
-		blur_setting_visibility("blur_type", lens, props);
-		blur_setting_visibility("pixelate_type", false, props);
-		blur_setting_visibility("pixelate_smoothing_pct", false, props);
-		blur_setting_visibility("pixelate_rotation", false, props);
-		blur_setting_visibility("pixelate_origin_x", false, props);
-		blur_setting_visibility("pixelate_origin_y", false, props);
-		blur_setting_visibility("pixelate_animate", false, props);
-		blur_setting_visibility("pixelate_time", false, props);
-		blur_setting_visibility("pixelate_animation_speed", false, props);
+		setting_visibility("radius", true, props);
+		setting_visibility("temporal_current_weight", false, props);
+		setting_visibility("temporal_clear_threshold", false, props);
+		setting_visibility("passes", false, props);
+		setting_visibility("kawase_passes", false, props);
+		setting_visibility("blur_type", lens, props);
+		setting_visibility("pixelate_type", false, props);
+		setting_visibility("pixelate_smoothing_pct", false, props);
+		setting_visibility("pixelate_rotation", false, props);
+		setting_visibility("pixelate_origin_x", false, props);
+		setting_visibility("pixelate_origin_y", false, props);
+		setting_visibility("pixelate_animate", false, props);
+		setting_visibility("pixelate_time", false, props);
+		setting_visibility("pixelate_animation_speed", false, props);
 		set_blur_radius_settings(obs_module_text("BlurFilter.Radius"), 0.0f, lens ? 150.01f : 100.01f, 0.1f,
 					 props);
 		const long long type = obs_data_get_int(settings, "blur_type");
@@ -1702,13 +1701,6 @@ static bool setting_blur_types_modified(void *data, obs_properties_t *props, obs
 	return true;
 }
 
-static void blur_setting_visibility(const char *prop_name, bool visible, obs_properties_t *props)
-{
-	obs_property_t *p = obs_properties_get(props, prop_name);
-	obs_property_set_enabled(p, visible);
-	obs_property_set_visible(p, visible);
-}
-
 static void set_blur_radius_settings(const char *name, float min_val, float max_val, float step_size,
 				     obs_properties_t *props)
 {
@@ -1720,68 +1712,68 @@ static void set_blur_radius_settings(const char *name, float min_val, float max_
 static bool settings_blur_area(obs_properties_t *props, obs_data_t *settings)
 {
 	int algorithm = (int)obs_data_get_int(settings, "blur_algorithm");
-	blur_setting_visibility("radius", algorithm != ALGO_DUAL_KAWASE, props);
-	blur_setting_visibility("angle", false, props);
-	blur_setting_visibility("center_coordinate", false, props);
-	blur_setting_visibility("background", true, props);
-	blur_setting_visibility("tilt_shift_bounds", false, props);
-	blur_setting_visibility("vector_group", false, props);
+	setting_visibility("radius", algorithm != ALGO_DUAL_KAWASE, props);
+	setting_visibility("angle", false, props);
+	setting_visibility("center_coordinate", false, props);
+	setting_visibility("background", true, props);
+	setting_visibility("tilt_shift_bounds", false, props);
+	setting_visibility("vector_group", false, props);
 	return true;
 }
 
 static bool settings_blur_directional(obs_properties_t *props)
 {
-	blur_setting_visibility("radius", true, props);
-	blur_setting_visibility("angle", true, props);
-	blur_setting_visibility("center_coordinate", false, props);
-	blur_setting_visibility("background", true, props);
-	blur_setting_visibility("tilt_shift_bounds", false, props);
-	blur_setting_visibility("vector_group", false, props);
+	setting_visibility("radius", true, props);
+	setting_visibility("angle", true, props);
+	setting_visibility("center_coordinate", false, props);
+	setting_visibility("background", true, props);
+	setting_visibility("tilt_shift_bounds", false, props);
+	setting_visibility("vector_group", false, props);
 	return true;
 }
 
 static bool settings_blur_zoom(obs_properties_t *props)
 {
-	blur_setting_visibility("radius", true, props);
-	blur_setting_visibility("angle", false, props);
-	blur_setting_visibility("center_coordinate", true, props);
-	blur_setting_visibility("background", true, props);
-	blur_setting_visibility("tilt_shift_bounds", false, props);
-	blur_setting_visibility("vector_group", false, props);
+	setting_visibility("radius", true, props);
+	setting_visibility("angle", false, props);
+	setting_visibility("center_coordinate", true, props);
+	setting_visibility("background", true, props);
+	setting_visibility("tilt_shift_bounds", false, props);
+	setting_visibility("vector_group", false, props);
 	return true;
 }
 
 static bool settings_blur_tilt_shift(obs_properties_t *props)
 {
-	blur_setting_visibility("radius", true, props);
-	blur_setting_visibility("angle", false, props);
-	blur_setting_visibility("center_coordinate", false, props);
-	blur_setting_visibility("background", true, props);
-	blur_setting_visibility("tilt_shift_bounds", true, props);
-	blur_setting_visibility("vector_group", false, props);
+	setting_visibility("radius", true, props);
+	setting_visibility("angle", false, props);
+	setting_visibility("center_coordinate", false, props);
+	setting_visibility("background", true, props);
+	setting_visibility("tilt_shift_bounds", true, props);
+	setting_visibility("vector_group", false, props);
 	return true;
 }
 
 static bool settings_blur_vector(obs_properties_t *props, blur_filter_data_t *filter)
 {
-	blur_setting_visibility("radius", false, props);
-	blur_setting_visibility("angle", false, props);
-	blur_setting_visibility("center_coordinate", false, props);
-	blur_setting_visibility("background", true, props);
-	blur_setting_visibility("tilt_shift_bounds", false, props);
-	blur_setting_visibility("vector_group", true, props);
+	setting_visibility("radius", false, props);
+	setting_visibility("angle", false, props);
+	setting_visibility("center_coordinate", false, props);
+	setting_visibility("background", true, props);
+	setting_visibility("tilt_shift_bounds", false, props);
+	setting_visibility("vector_group", true, props);
 	UNUSED_PARAMETER(filter);
 	return true;
 }
 
 static bool settings_blur_depth(obs_properties_t *props)
 {
-	blur_setting_visibility("radius", true, props);
-	blur_setting_visibility("angle", false, props);
-	blur_setting_visibility("center_coordinate", false, props);
-	blur_setting_visibility("background", true, props);
-	blur_setting_visibility("tilt_shift_bounds", false, props);
-	blur_setting_visibility("vector_group", false, props);
+	setting_visibility("radius", true, props);
+	setting_visibility("angle", false, props);
+	setting_visibility("center_coordinate", false, props);
+	setting_visibility("background", true, props);
+	setting_visibility("tilt_shift_bounds", false, props);
+	setting_visibility("vector_group", false, props);
 	return true;
 }
 
@@ -1793,9 +1785,9 @@ static void lens_frost_visibility(obs_properties_t *props, obs_data_t *settings)
 	const bool lens = algorithm == ALGO_LENS;
 	const bool depth = lens && obs_data_get_int(settings, "blur_type") == TYPE_DEPTH;
 
-	blur_setting_visibility("lens_group", lens, props);
-	blur_setting_visibility("depth_group", depth, props);
-	blur_setting_visibility("frost_group", algorithm == ALGO_FROSTED, props);
+	setting_visibility("lens_group", lens, props);
+	setting_visibility("depth_group", depth, props);
+	setting_visibility("frost_group", algorithm == ALGO_FROSTED, props);
 	if (lens) {
 		obs_property_set_description(obs_properties_get(props, "radius"),
 					     obs_module_text(depth ? "BlurFilter.Depth.MaxRadius"
@@ -1803,26 +1795,26 @@ static void lens_frost_visibility(obs_properties_t *props, obs_data_t *settings)
 	}
 
 	const long long shape = obs_data_get_int(settings, "lens_shape");
-	blur_setting_visibility("lens_blades", shape == LENS_SHAPE_POLYGON, props);
-	blur_setting_visibility("lens_rotation", shape != LENS_SHAPE_CIRCLE, props);
-	blur_setting_visibility("lens_roundness", shape != LENS_SHAPE_CIRCLE, props);
+	setting_visibility("lens_blades", shape == LENS_SHAPE_POLYGON, props);
+	setting_visibility("lens_rotation", shape != LENS_SHAPE_CIRCLE, props);
+	setting_visibility("lens_roundness", shape != LENS_SHAPE_CIRCLE, props);
 	const bool highlights = obs_data_get_bool(settings, "lens_highlights");
-	blur_setting_visibility("lens_highlight_threshold", highlights, props);
-	blur_setting_visibility("lens_highlight_gain", highlights, props);
+	setting_visibility("lens_highlight_threshold", highlights, props);
+	setting_visibility("lens_highlight_gain", highlights, props);
 
 	const bool mask_map = obs_data_get_int(settings, "depth_map") == DEPTH_MAP_EFFECT_MASK;
 	const bool point = obs_data_get_int(settings, "depth_focus_mode") == DEPTH_FOCUS_POINT;
-	blur_setting_visibility("depth_source", !mask_map, props);
-	blur_setting_visibility("depth_focus_mode", !mask_map, props);
-	blur_setting_visibility("depth_focus_distance", !mask_map && !point, props);
-	blur_setting_visibility("depth_focus_x", !mask_map && point, props);
-	blur_setting_visibility("depth_focus_y", !mask_map && point, props);
-	blur_setting_visibility("depth_focus_range", !mask_map, props);
-	blur_setting_visibility("depth_focus_falloff", !mask_map, props);
+	setting_visibility("depth_source", !mask_map, props);
+	setting_visibility("depth_focus_mode", !mask_map, props);
+	setting_visibility("depth_focus_distance", !mask_map && !point, props);
+	setting_visibility("depth_focus_x", !mask_map && point, props);
+	setting_visibility("depth_focus_y", !mask_map && point, props);
+	setting_visibility("depth_focus_range", !mask_map, props);
+	setting_visibility("depth_focus_falloff", !mask_map, props);
 
 	const bool tint = obs_data_get_bool(settings, "frost_tint");
-	blur_setting_visibility("frost_tint_color", tint, props);
-	blur_setting_visibility("frost_tint_amount", tint, props);
+	setting_visibility("frost_tint_color", tint, props);
+	setting_visibility("frost_tint_amount", tint, props);
 }
 
 static bool setting_lens_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)

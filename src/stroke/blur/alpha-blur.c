@@ -3,16 +3,16 @@
 void alpha_blur_init(alpha_blur_data_t *data)
 {
 	data->effect_alpha_blur = NULL;
-	data->alpha_blur_pass_1 = stroke_create_or_reset_texrender(data->alpha_blur_pass_1);
-	data->alpha_blur_output = stroke_create_or_reset_texrender(data->alpha_blur_output);
+	data->alpha_blur_pass_1 = create_or_reset_texrender(data->alpha_blur_pass_1, GS_RGBA);
+	data->alpha_blur_output = create_or_reset_texrender(data->alpha_blur_output, GS_RGBA);
 	data->param_blur_radius = NULL;
 	data->param_blur_texel_step = NULL;
 
 	data->effect_dual_kawase_downsample = NULL;
 	data->effect_dual_kawase_upsample = NULL;
 	data->effect_dual_kawase_mix = NULL;
-	data->render = stroke_create_or_reset_texrender(data->render);
-	data->render2 = stroke_create_or_reset_texrender(data->render2);
+	data->render = create_or_reset_texrender(data->render, GS_RGBA);
+	data->render2 = create_or_reset_texrender(data->render2, GS_RGBA);
 
 	data->param_downsample_texel_step = NULL;
 	data->param_upsample_texel_step = NULL;
@@ -72,7 +72,7 @@ void alpha_blur(float radius, bool ignore_border, alpha_blur_data_t *data, gs_te
 	uint32_t width = gs_texture_get_width(texture);
 	uint32_t height = gs_texture_get_height(texture);
 	// 1. First pass- apply 1D blur kernel to horizontal dir.
-	data->alpha_blur_pass_1 = create_or_reset_texrender_format(data->alpha_blur_pass_1, GS_R16F);
+	data->alpha_blur_pass_1 = create_or_reset_texrender(data->alpha_blur_pass_1, GS_R16F);
 
 	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
 	gs_effect_set_texture(image, texture);
@@ -88,7 +88,7 @@ void alpha_blur(float radius, bool ignore_border, alpha_blur_data_t *data, gs_te
 		gs_effect_set_vec2(data->param_blur_texel_step, &texel_step);
 	}
 
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 
 	if (gs_texrender_begin(data->alpha_blur_pass_1, width, height)) {
 		gs_ortho(0.0f, (float)width, 0.0f, (float)height, -100.0f, 100.0f);
@@ -110,7 +110,7 @@ void alpha_blur(float radius, bool ignore_border, alpha_blur_data_t *data, gs_te
 		gs_effect_set_vec2(data->param_blur_texel_step, &texel_step);
 	}
 
-	output = create_or_reset_texrender_format(output, GS_R16F);
+	output = create_or_reset_texrender(output, GS_R16F);
 	data->alpha_blur_output = output;
 
 	if (gs_texrender_begin(output, width, height)) {
@@ -125,7 +125,7 @@ void alpha_blur(float radius, bool ignore_border, alpha_blur_data_t *data, gs_te
 void load_1d_alpha_blur_effect(alpha_blur_data_t *filter)
 {
 	const char *effect_file_path = "/shaders/stroke/alpha_blur_1d.effect";
-	filter->effect_alpha_blur = stroke_load_shader_effect(filter->effect_alpha_blur, effect_file_path);
+	filter->effect_alpha_blur = load_shader_effect(filter->effect_alpha_blur, effect_file_path);
 	if (filter->effect_alpha_blur) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_alpha_blur);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {

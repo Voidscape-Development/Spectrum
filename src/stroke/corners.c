@@ -1,5 +1,5 @@
 #include "corners.h"
-#include "obs-utils.h"
+#include "../common/obs-utils.h"
 #include "stroke-types.h"
 #include <graphics/vec4.h>
 #include <math.h>
@@ -47,7 +47,7 @@ static void bind_input(gs_effect_t *e, gs_texture_t *input, uint32_t w, uint32_t
 static void draw_into(gs_texrender_t **target, enum gs_color_format format, gs_effect_t *e, const char *technique,
 		      uint32_t w, uint32_t h)
 {
-	*target = create_or_reset_texrender_format(*target, format);
+	*target = create_or_reset_texrender(*target, format);
 	if (gs_texrender_begin(*target, w, h)) {
 		gs_ortho(0.0f, (float)w, 0.0f, (float)h, -100.0f, 100.0f);
 		while (gs_effect_loop(e, technique))
@@ -78,7 +78,7 @@ static int jump_steps(uint32_t w, uint32_t h)
 gs_texrender_t *jf_field(gs_effect_t *e, gs_texture_t *input, uint32_t w, uint32_t h, float threshold, float extent,
 			 gs_texrender_t **a, gs_texrender_t **b)
 {
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 	bind_input(e, input, w, h, threshold);
 	draw_into(a, GS_RG32F, e, "DrawThreshold", w, h);
 	int pass = 1;
@@ -98,7 +98,7 @@ gs_texrender_t *jf_arc(gs_effect_t *e, gs_texture_t *input, uint32_t w, uint32_t
 		       gs_texrender_t **b)
 {
 	const int steps = jump_steps(w, h);
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 	state_pass(e, "DrawArcInit", input, w, h, threshold, a, b);
 	for (int i = 0; i < steps; i++)
 		state_pass(e, "DrawArcMin", input, w, h, threshold, a, b);
@@ -122,7 +122,7 @@ void corners_render(struct corners *c, gs_effect_t *e, gs_texture_t *input, gs_t
 {
 	if (!c->enabled || !e || !input || !w || !h)
 		return;
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 
 	// Content box (contour mode: its centre splits the corners into
 	// quadrants), reduced 8x8 per pass down to 1x1.
@@ -215,7 +215,7 @@ gs_texture_t *corners_render_mask(struct corners *c, gs_texture_t *input, uint32
 	if (!c->enabled || !input)
 		return NULL;
 	if (!c->effect)
-		c->effect = stroke_load_shader_effect(NULL, "/shaders/stroke/corners.effect");
+		c->effect = load_shader_effect(NULL, "/shaders/stroke/corners.effect");
 	gs_effect_t *e = c->effect;
 	if (!e)
 		return NULL;
@@ -228,7 +228,7 @@ gs_texture_t *corners_render_mask(struct corners *c, gs_texture_t *input, uint32
 	}
 	corners_render(c, e, input, arc, w, h, threshold);
 
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 	bind_input(e, input, w, h, threshold);
 	set_tex(e, "distance_field", field);
 	corners_bind(c, e, arc, w, h, frame);
@@ -314,18 +314,18 @@ static const char *const corner_props[] = {
 void corners_refresh(obs_properties_t *props, obs_data_t *settings, bool on)
 {
 	for (size_t i = 0; i < sizeof(corner_props) / sizeof(corner_props[0]); i++)
-		stroke_setting_visibility(corner_props[i], on, props);
+		setting_visibility(corner_props[i], on, props);
 	if (!on)
 		return;
 	const bool contour = obs_data_get_int(settings, "corner_mode") == CORNER_MODE_CONTOUR;
 	const bool pct = obs_data_get_int(settings, "corner_unit") == CORNER_UNIT_PCT;
-	stroke_setting_visibility("corner_rect", !contour, props);
-	stroke_setting_visibility("corner_angle", contour, props);
-	stroke_setting_visibility("corner_radius", contour, props);
-	stroke_setting_visibility("corner_arm_h_px", !pct, props);
-	stroke_setting_visibility("corner_arm_v_px", !pct, props);
-	stroke_setting_visibility("corner_arm_h_pct", pct, props);
-	stroke_setting_visibility("corner_arm_v_pct", pct, props);
+	setting_visibility("corner_rect", !contour, props);
+	setting_visibility("corner_angle", contour, props);
+	setting_visibility("corner_radius", contour, props);
+	setting_visibility("corner_arm_h_px", !pct, props);
+	setting_visibility("corner_arm_v_px", !pct, props);
+	setting_visibility("corner_arm_h_pct", pct, props);
+	setting_visibility("corner_arm_v_pct", pct, props);
 }
 
 static bool corners_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *settings)

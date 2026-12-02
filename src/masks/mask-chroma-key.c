@@ -187,7 +187,7 @@ static void load_super_key_mask_effect(mask_chroma_key_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/super-key.effect";
 
-	data->effect_super_key_mask = mask_load_shader_effect(data->effect_super_key_mask, effect_file_path);
+	data->effect_super_key_mask = load_shader_effect(data->effect_super_key_mask, effect_file_path);
 	if (data->effect_super_key_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_super_key_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -211,7 +211,7 @@ static void load_advanced_key_mask_effect(mask_chroma_key_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/chroma-key.effect";
 
-	data->effect_advanced_key_mask = mask_load_shader_effect(data->effect_advanced_key_mask, effect_file_path);
+	data->effect_advanced_key_mask = load_shader_effect(data->effect_advanced_key_mask, effect_file_path);
 	if (data->effect_advanced_key_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_advanced_key_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -349,12 +349,12 @@ bool key_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t *s
 	uint32_t key_type = (uint32_t)obs_data_get_int(settings, "key_type");
 	switch (key_type) {
 	case KEY_ADVANCED:
-		mask_setting_visibility("mask_advanced_key_group", true, props);
-		mask_setting_visibility("mask_super_key_group", false, props);
+		setting_visibility("mask_advanced_key_group", true, props);
+		setting_visibility("mask_super_key_group", false, props);
 		break;
 	case KEY_SUPER:
-		mask_setting_visibility("mask_advanced_key_group", false, props);
-		mask_setting_visibility("mask_super_key_group", true, props);
+		setting_visibility("mask_advanced_key_group", false, props);
+		setting_visibility("mask_super_key_group", true, props);
 		break;
 	}
 	return true;
@@ -366,14 +366,14 @@ bool color_type_modified(obs_properties_t *props, obs_property_t *p, obs_data_t 
 	uint32_t color_type = (uint32_t)obs_data_get_int(settings, "advanced_color_type");
 	switch (color_type) {
 	case KEY_COLOR_TYPE_SINGLE:
-		mask_setting_visibility("advanced_key_color_single", true, props);
-		mask_setting_visibility("advanced_key_color_double_light", false, props);
-		mask_setting_visibility("advanced_key_color_double_dark", false, props);
+		setting_visibility("advanced_key_color_single", true, props);
+		setting_visibility("advanced_key_color_double_light", false, props);
+		setting_visibility("advanced_key_color_double_dark", false, props);
 		break;
 	case KEY_COLOR_TYPE_DOUBLE:
-		mask_setting_visibility("advanced_key_color_single", false, props);
-		mask_setting_visibility("advanced_key_color_double_light", true, props);
-		mask_setting_visibility("advanced_key_color_double_dark", true, props);
+		setting_visibility("advanced_key_color_single", false, props);
+		setting_visibility("advanced_key_color_double_light", true, props);
+		setting_visibility("advanced_key_color_double_dark", true, props);
 		break;
 	}
 	return true;

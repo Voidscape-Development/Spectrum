@@ -118,14 +118,14 @@ static void gaussian_area_blur(blur_filter_data_t *data)
 	}
 
 	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
 	texture = blend_composite(texture, data);
 
-	data->render2 = blur_create_or_reset_texrender(data->render2, data->color_format);
+	data->render2 = create_or_reset_texrender(data->render2, data->color_format);
 
 	// 1. First pass- apply 1D blur kernel to horizontal dir.
 	gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
@@ -158,7 +158,7 @@ static void gaussian_area_blur(blur_filter_data_t *data)
 		gs_effect_set_vec2(data->param_texel_step, &texel_step);
 	}
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
 	if (gs_texrender_begin(data->render2, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -184,7 +184,7 @@ static void gaussian_area_blur(blur_filter_data_t *data)
 		gs_effect_set_vec2(data->param_texel_step, &texel_step);
 	}
 
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -209,8 +209,8 @@ static void gaussian_directional_blur(blur_filter_data_t *data)
 	}
 
 	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -258,9 +258,9 @@ static void gaussian_directional_blur(blur_filter_data_t *data)
 		gs_effect_set_vec2(data->param_texel_step, &texel_step);
 	}
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 	//const char *technique = data->background ? "DrawComposite" : "Draw";
 	const char *technique = "Draw";
@@ -288,8 +288,8 @@ static void gaussian_motion_blur(blur_filter_data_t *data)
 	}
 
 	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -328,9 +328,9 @@ static void gaussian_motion_blur(blur_filter_data_t *data)
 		gs_effect_set_vec2(data->param_texel_step, &texel_step);
 	}
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -356,8 +356,8 @@ static void gaussian_zoom_blur(blur_filter_data_t *data)
 	}
 
 	if (data->radius < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -406,9 +406,9 @@ static void gaussian_zoom_blur(blur_filter_data_t *data)
 		gs_effect_set_vec2(data->param_uv_size, &uv_size);
 	}
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -432,8 +432,8 @@ static void gaussian_vector_blur(blur_filter_data_t *data)
 		gs_texture_t *texture = gs_texrender_get_texture(data->input_texrender);
 		if (!texture)
 			return;
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -493,11 +493,11 @@ static bool gaussian_vector_gradient(blur_filter_data_t *data)
 		gs_effect_set_vec2(data->param_gradient_uv_size, &uv_size);
 	}
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
 	// Gradients are an encoded vector field, independent of the
 	// pipeline's color space.
-	data->vb_gradient = blur_create_or_reset_texrender(data->vb_gradient, GS_RGBA);
+	data->vb_gradient = create_or_reset_texrender(data->vb_gradient, GS_RGBA);
 
 	bool rendered = false;
 	if (gs_texrender_begin(data->vb_gradient, data->width, data->height)) {
@@ -542,8 +542,8 @@ static void gaussian_vector_apply_blur(blur_filter_data_t *data)
 	}
 
 	if (fabsf(data->vector_blur_amount) < MIN_GAUSSIAN_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -590,9 +590,9 @@ static void gaussian_vector_apply_blur(blur_filter_data_t *data)
 		gs_effect_set_texture(data->param_gradient_map, gradient_map);
 	}
 
-	blur_set_blending_parameters();
+	set_blending_parameters();
 
-	data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+	data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 	if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 		gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);

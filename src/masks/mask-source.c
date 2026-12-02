@@ -7,7 +7,7 @@ mask_source_data_t *mask_source_create(obs_data_t *settings)
 
 	data->mask_image_path = bzalloc(255 * sizeof(char));
 	strcpy(data->mask_image_path, "");
-	data->source_mask_texrender = mask_create_or_reset_texrender(data->source_mask_texrender);
+	data->source_mask_texrender = create_or_reset_texrender(data->source_mask_texrender, GS_RGBA);
 	data->effect_source_mask = NULL;
 	data->mask_source_source = NULL;
 	data->param_source_mask_image = NULL;
@@ -169,8 +169,8 @@ void source_mask_top_properties(obs_properties_t *props, mask_source_data_t *dat
 							      obs_module_text("MaskFilter.SourceMask.Source"),
 							      OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(mask_source, obs_module_text("MaskFilter.Common.None"), "");
-	obs_enum_sources(mask_add_source_to_list, mask_source);
-	obs_enum_scenes(mask_add_source_to_list, mask_source);
+	obs_enum_sources(add_source_to_list, mask_source);
+	obs_enum_scenes(add_source_to_list, mask_source);
 
 	obs_property_set_modified_callback(mask_source, setting_mask_source_source_modified);
 
@@ -432,24 +432,24 @@ static bool setting_mask_source_scale_by_modified(void *data, obs_properties_t *
 	}
 	switch (scale_by) {
 	case MASK_SOURCE_SCALE_BY_PERCENT:
-		mask_setting_visibility("mask_source_mask_pct", true, props);
-		mask_setting_visibility("mask_source_mask_width", false, props);
-		mask_setting_visibility("mask_source_mask_height", false, props);
+		setting_visibility("mask_source_mask_pct", true, props);
+		setting_visibility("mask_source_mask_width", false, props);
+		setting_visibility("mask_source_mask_height", false, props);
 		break;
 	case MASK_SOURCE_SCALE_BY_WIDTH:
-		mask_setting_visibility("mask_source_mask_pct", false, props);
-		mask_setting_visibility("mask_source_mask_width", true, props);
-		mask_setting_visibility("mask_source_mask_height", false, props);
+		setting_visibility("mask_source_mask_pct", false, props);
+		setting_visibility("mask_source_mask_width", true, props);
+		setting_visibility("mask_source_mask_height", false, props);
 		break;
 	case MASK_SOURCE_SCALE_BY_HEIGHT:
-		mask_setting_visibility("mask_source_mask_pct", false, props);
-		mask_setting_visibility("mask_source_mask_width", false, props);
-		mask_setting_visibility("mask_source_mask_height", true, props);
+		setting_visibility("mask_source_mask_pct", false, props);
+		setting_visibility("mask_source_mask_width", false, props);
+		setting_visibility("mask_source_mask_height", true, props);
 		break;
 	case MASK_SOURCE_SCALE_BY_WIDTH_HEIGHT:
-		mask_setting_visibility("mask_source_mask_pct", false, props);
-		mask_setting_visibility("mask_source_mask_width", true, props);
-		mask_setting_visibility("mask_source_mask_height", true, props);
+		setting_visibility("mask_source_mask_pct", false, props);
+		setting_visibility("mask_source_mask_width", true, props);
+		setting_visibility("mask_source_mask_height", true, props);
 		break;
 	}
 	return true;
@@ -465,8 +465,8 @@ static bool setting_mask_source_scaling_modified(void *data, obs_properties_t *p
 	if (prior != current) {
 		filter->mask_source_scaling = current;
 		load_source_mask_effect(filter);
-		mask_setting_visibility("mask_source_scaling_group",
-					filter->mask_source_scaling == MASK_SOURCE_SCALING_MANUAL, props);
+		setting_visibility("mask_source_scaling_group",
+				   filter->mask_source_scaling == MASK_SOURCE_SCALING_MANUAL, props);
 		return true;
 	}
 	return false;
@@ -521,19 +521,19 @@ static bool setting_mask_source_compression_modified(obs_properties_t *props, ob
 	int filter_type = (int)obs_data_get_int(settings, "mask_source_compression_list");
 	switch (filter_type) {
 	case MASK_SOURCE_COMPRESSION_NONE:
-		mask_setting_visibility("source_threshold_value", false, props);
-		mask_setting_visibility("source_range_min", false, props);
-		mask_setting_visibility("source_range_max", false, props);
+		setting_visibility("source_threshold_value", false, props);
+		setting_visibility("source_range_min", false, props);
+		setting_visibility("source_range_max", false, props);
 		break;
 	case MASK_SOURCE_COMPRESSION_THRESHOLD:
-		mask_setting_visibility("source_threshold_value", true, props);
-		mask_setting_visibility("source_range_min", false, props);
-		mask_setting_visibility("source_range_max", false, props);
+		setting_visibility("source_threshold_value", true, props);
+		setting_visibility("source_range_min", false, props);
+		setting_visibility("source_range_max", false, props);
 		break;
 	case MASK_SOURCE_COMPRESSION_RANGE:
-		mask_setting_visibility("source_threshold_value", false, props);
-		mask_setting_visibility("source_range_min", true, props);
-		mask_setting_visibility("source_range_max", true, props);
+		setting_visibility("source_threshold_value", false, props);
+		setting_visibility("source_range_min", true, props);
+		setting_visibility("source_range_max", true, props);
 		break;
 	}
 
@@ -548,16 +548,16 @@ bool setting_mask_source_filter_modified(obs_properties_t *props, obs_property_t
 	case MASK_SOURCE_FILTER_ALPHA:
 	case MASK_SOURCE_FILTER_GRAYSCALE:
 	case MASK_SOURCE_FILTER_LUMINOSITY:
-		mask_setting_visibility("mask_source_filter_red", false, props);
-		mask_setting_visibility("mask_source_filter_green", false, props);
-		mask_setting_visibility("mask_source_filter_blue", false, props);
-		mask_setting_visibility("mask_source_filter_alpha", false, props);
+		setting_visibility("mask_source_filter_red", false, props);
+		setting_visibility("mask_source_filter_green", false, props);
+		setting_visibility("mask_source_filter_blue", false, props);
+		setting_visibility("mask_source_filter_alpha", false, props);
 		break;
 	case MASK_SOURCE_FILTER_SLIDERS:
-		mask_setting_visibility("mask_source_filter_red", true, props);
-		mask_setting_visibility("mask_source_filter_green", true, props);
-		mask_setting_visibility("mask_source_filter_blue", true, props);
-		mask_setting_visibility("mask_source_filter_alpha", true, props);
+		setting_visibility("mask_source_filter_red", true, props);
+		setting_visibility("mask_source_filter_green", true, props);
+		setting_visibility("mask_source_filter_blue", true, props);
+		setting_visibility("mask_source_filter_alpha", true, props);
 		break;
 	}
 
@@ -923,7 +923,7 @@ gs_effect_t *load_source_mask_file(gs_effect_t *effect, const char *effect_file_
 											: "";
 
 	dstr_cat(&shader_text, defines);
-	char *file_contents = mask_load_shader_from_file(filename.array);
+	char *file_contents = load_shader_from_file(filename.array);
 	dstr_cat(&shader_text, file_contents);
 	bfree(file_contents);
 

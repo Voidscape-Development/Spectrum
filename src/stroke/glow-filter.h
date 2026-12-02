@@ -3,7 +3,7 @@
 #include <obs-module.h>
 
 #include "glow-types.h"
-#include "obs-utils.h"
+#include "../common/obs-utils.h"
 
 static const char *glow_filter_name(void *unused);
 static const char *shadow_filter_name(void *unused);

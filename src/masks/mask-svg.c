@@ -361,8 +361,8 @@ bool svg_anchor_changed(obs_properties_t *props, obs_property_t *property, obs_d
 {
 	UNUSED_PARAMETER(property);
 	bool manual = obs_data_get_int(settings, "mask_svg_anchor") == SVG_ANCHOR_MANUAL;
-	mask_setting_visibility("mask_svg_anchor_x", manual, props);
-	mask_setting_visibility("mask_svg_anchor_y", manual, props);
+	setting_visibility("mask_svg_anchor_x", manual, props);
+	setting_visibility("mask_svg_anchor_y", manual, props);
 	return true;
 }
 
@@ -426,7 +426,7 @@ static void load_mask_svg_effect(mask_svg_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/svg-mask.effect";
 
-	data->effect_svg_mask = mask_load_shader_effect(data->effect_svg_mask, effect_file_path);
+	data->effect_svg_mask = load_shader_effect(data->effect_svg_mask, effect_file_path);
 	if (data->effect_svg_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_svg_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -572,16 +572,16 @@ bool scale_by_changed(obs_properties_t *props, obs_property_t *property, obs_dat
 	int scale_by = (int)obs_data_get_int(settings, "mask_svg_scale_by");
 	switch (scale_by) {
 	case SVG_SCALE_WIDTH:
-		mask_setting_visibility("mask_svg_width", true, props);
-		mask_setting_visibility("mask_svg_height", false, props);
+		setting_visibility("mask_svg_width", true, props);
+		setting_visibility("mask_svg_height", false, props);
 		break;
 	case SVG_SCALE_HEIGHT:
-		mask_setting_visibility("mask_svg_width", false, props);
-		mask_setting_visibility("mask_svg_height", true, props);
+		setting_visibility("mask_svg_width", false, props);
+		setting_visibility("mask_svg_height", true, props);
 		break;
 	case SVG_SCALE_BOTH:
-		mask_setting_visibility("mask_svg_width", true, props);
-		mask_setting_visibility("mask_svg_height", true, props);
+		setting_visibility("mask_svg_width", true, props);
+		setting_visibility("mask_svg_height", true, props);
 		break;
 	}
 	return true;
@@ -593,12 +593,12 @@ bool input_type_changed(obs_properties_t *props, obs_property_t *property, obs_d
 	int input_type = (int)obs_data_get_int(settings, "mask_svg_input_type");
 	switch (input_type) {
 	case SVG_INPUT_TYPE_FILE:
-		mask_setting_visibility("mask_svg_image", true, props);
-		mask_setting_visibility("mask_svg_text", false, props);
+		setting_visibility("mask_svg_image", true, props);
+		setting_visibility("mask_svg_text", false, props);
 		break;
 	case SVG_INPUT_TYPE_TEXT:
-		mask_setting_visibility("mask_svg_image", false, props);
-		mask_setting_visibility("mask_svg_text", true, props);
+		setting_visibility("mask_svg_image", false, props);
+		setting_visibility("mask_svg_text", true, props);
 		break;
 	}
 	return true;

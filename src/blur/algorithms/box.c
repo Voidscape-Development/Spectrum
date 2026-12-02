@@ -105,8 +105,8 @@ static void box_area_blur(blur_filter_data_t *data)
 	float radius = get_box_blur_radius(data);
 
 	if (radius < MIN_BOX_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -114,7 +114,7 @@ static void box_area_blur(blur_filter_data_t *data)
 	const int passes = data->passes < 1 ? 1 : data->passes;
 	for (int i = 0; i < passes; i++) {
 		// 1. First pass- apply 1D blur kernel to horizontal dir.
-		data->render2 = blur_create_or_reset_texrender(data->render2, data->color_format);
+		data->render2 = create_or_reset_texrender(data->render2, data->color_format);
 
 		gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
 		gs_effect_set_texture(image, texture);
@@ -130,7 +130,7 @@ static void box_area_blur(blur_filter_data_t *data)
 			gs_effect_set_vec2(data->param_texel_step, &texel_step);
 		}
 
-		blur_set_blending_parameters();
+		set_blending_parameters();
 
 		if (gs_texrender_begin(data->render2, data->width, data->height)) {
 			gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -152,7 +152,7 @@ static void box_area_blur(blur_filter_data_t *data)
 			gs_effect_set_vec2(data->param_texel_step, &texel_step);
 		}
 
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 		if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 			gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -181,8 +181,8 @@ static void box_directional_blur(blur_filter_data_t *data)
 	float radius = get_box_blur_radius(data);
 
 	if (radius < MIN_BOX_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -210,9 +210,9 @@ static void box_directional_blur(blur_filter_data_t *data)
 			gs_effect_set_vec2(data->param_texel_step, &texel_step);
 		}
 
-		blur_set_blending_parameters();
+		set_blending_parameters();
 
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 		if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 			gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -242,8 +242,8 @@ static void box_zoom_blur(blur_filter_data_t *data)
 	float radius = get_box_blur_radius(data);
 
 	if (radius < MIN_BOX_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -277,9 +277,9 @@ static void box_zoom_blur(blur_filter_data_t *data)
 			gs_effect_set_vec2(data->param_uv_size, &uv_size);
 		}
 
-		blur_set_blending_parameters();
+		set_blending_parameters();
 
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 		if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 			gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -308,8 +308,8 @@ static void box_tilt_shift_blur(blur_filter_data_t *data)
 	float radius = get_box_blur_radius(data);
 
 	if (radius < MIN_BOX_BLUR_RADIUS) {
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
-		blur_texrender_set_texture(texture, data->output_texrender);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
+		texrender_set_texture(texture, data->output_texrender);
 		return;
 	}
 
@@ -318,7 +318,7 @@ static void box_tilt_shift_blur(blur_filter_data_t *data)
 	const int passes = data->passes < 1 ? 1 : data->passes;
 	for (int i = 0; i < passes; i++) {
 		// 1. First pass- apply 1D blur kernel to horizontal dir.
-		data->render2 = blur_create_or_reset_texrender(data->render2, data->color_format);
+		data->render2 = create_or_reset_texrender(data->render2, data->color_format);
 
 		gs_eparam_t *image = gs_effect_get_param_by_name(effect, "image");
 		gs_effect_set_texture(image, texture);
@@ -356,7 +356,7 @@ static void box_tilt_shift_blur(blur_filter_data_t *data)
 			gs_effect_set_vec2(data->param_uv_size, &size);
 		}
 
-		blur_set_blending_parameters();
+		set_blending_parameters();
 
 		if (gs_texrender_begin(data->render2, data->width, data->height)) {
 			gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);
@@ -378,7 +378,7 @@ static void box_tilt_shift_blur(blur_filter_data_t *data)
 			gs_effect_set_vec2(data->param_texel_step, &texel_step);
 		}
 
-		data->output_texrender = blur_create_or_reset_texrender(data->output_texrender, data->color_format);
+		data->output_texrender = create_or_reset_texrender(data->output_texrender, data->color_format);
 
 		if (gs_texrender_begin(data->output_texrender, data->width, data->height)) {
 			gs_ortho(0.0f, (float)data->width, 0.0f, (float)data->height, -100.0f, 100.0f);

@@ -1,26 +1,10 @@
 #include "obs-utils.h"
 
-gs_texrender_t *stroke_create_or_reset_texrender(gs_texrender_t *render)
-{
-	if (!render) {
-		render = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
-	} else {
-		gs_texrender_reset(render);
-	}
-	return render;
-}
+#include <util/platform.h>
 
-gs_texrender_t *stroke_create_or_reset_texrender_high(gs_texrender_t *render)
-{
-	if (!render) {
-		render = gs_texrender_create(GS_RG32F, GS_ZS_NONE);
-	} else {
-		gs_texrender_reset(render);
-	}
-	return render;
-}
+#define MAX_SHADER_INCLUDE_DEPTH 16
 
-gs_texrender_t *create_or_reset_texrender_format(gs_texrender_t *render, enum gs_color_format format)
+gs_texrender_t *create_or_reset_texrender(gs_texrender_t *render, enum gs_color_format format)
 {
 	if (render && gs_texrender_get_format(render) != format) {
 		gs_texrender_destroy(render);
@@ -34,7 +18,7 @@ gs_texrender_t *create_or_reset_texrender_format(gs_texrender_t *render, enum gs
 	return render;
 }
 
-void stroke_set_blending_parameters()
+void set_blending_parameters(void)
 {
 	gs_blend_state_push();
 	gs_reset_blend_state();
@@ -42,7 +26,26 @@ void stroke_set_blending_parameters()
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
 }
 
-bool stroke_add_source_to_list(void *data, obs_source_t *source)
+void set_render_parameters(void)
+{
+	// Culling
+	gs_set_cull_mode(GS_NEITHER);
+
+	// Enable all colors.
+	gs_enable_color(true, true, true, true);
+
+	// Depth- No depth test.
+	gs_enable_depth_test(false);
+	gs_depth_function(GS_ALWAYS);
+
+	// Setup Stencil- No test, no write.
+	gs_enable_stencil_test(false);
+	gs_enable_stencil_write(false);
+	gs_stencil_function(GS_STENCIL_BOTH, GS_ALWAYS);
+	gs_stencil_op(GS_STENCIL_BOTH, GS_ZERO, GS_ZERO, GS_ZERO);
+}
+
+bool add_source_to_list(void *data, obs_source_t *source)
 {
 	// Audio-only sources (microphones, etc.) have nothing to draw.
 	if ((obs_source_get_output_flags(source) & OBS_SOURCE_VIDEO) == 0) {
@@ -58,107 +61,14 @@ bool stroke_add_source_to_list(void *data, obs_source_t *source)
 	return true;
 }
 
-// Loads the shader file at `effect_file_path` into *effect
-gs_effect_t *stroke_load_shader_effect(gs_effect_t *effect, const char *effect_file_path)
-{
-	if (effect != NULL) {
-		obs_enter_graphics();
-		gs_effect_destroy(effect);
-		effect = NULL;
-		obs_leave_graphics();
-	}
-	char *shader_text = NULL;
-	struct dstr filename = {0};
-	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
-	dstr_cat(&filename, effect_file_path);
-	shader_text = stroke_load_shader_from_file(filename.array);
-	if (!shader_text) {
-		blog(LOG_WARNING, "[Spectrum] Unable to read shader file %s", filename.array);
-		dstr_free(&filename);
-		return NULL;
-	}
-	char *errors = NULL;
-
-	obs_enter_graphics();
-	effect = gs_effect_create(shader_text, NULL, &errors);
-	obs_leave_graphics();
-
-	bfree(shader_text);
-
-	if (effect == NULL) {
-		blog(LOG_WARNING, "[Spectrum] Unable to load %s file.  Errors:\n%s", effect_file_path,
-		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
-		bfree(errors);
-	}
-
-	dstr_free(&filename);
-
-	return effect;
-}
-
-// Performs loading of shader from file.  Properly includes #include directives.
-char *stroke_load_shader_from_file(const char *file_name)
-{
-	char *file = os_quick_read_utf8_file(file_name);
-	if (file == NULL)
-		return NULL;
-	char **lines = strlist_split(file, '\n', true);
-	struct dstr shader_file;
-	dstr_init(&shader_file);
-
-	size_t line_i = 0;
-	while (lines[line_i] != NULL) {
-		char *line = lines[line_i];
-		line_i++;
-		if (strncmp(line, "#include", 8) == 0) {
-			// Open the included file, place contents here.
-			// Nested includes come from os_get_abs_path_ptr(), which uses
-			// backslashes on Windows: split on either separator.
-			const char *slash = strrchr(file_name, '/');
-			const char *bslash = strrchr(file_name, '\\');
-			const char *pos = slash > bslash ? slash : bslash;
-			char *start = strchr(line, '"');
-			char *end = strrchr(line, '"');
-			if (!pos || !start || end <= start) {
-				blog(LOG_WARNING, "[Spectrum] Bad include in %s: %s", file_name, line);
-				continue;
-			}
-			start++;
-			struct dstr include_path = {0};
-			dstr_ncopy(&include_path, file_name, pos - file_name + 1);
-			dstr_ncat(&include_path, start, end - start);
-			char *abs_include_path = os_get_abs_path_ptr(include_path.array);
-			char *file_contents = abs_include_path ? stroke_load_shader_from_file(abs_include_path) : NULL;
-			if (file_contents) {
-				dstr_cat(&shader_file, file_contents);
-			} else {
-				blog(LOG_WARNING, "[Spectrum] Unable to read included shader file %s",
-				     include_path.array);
-			}
-			dstr_cat(&shader_file, "\n");
-			bfree(abs_include_path);
-			bfree(file_contents);
-			dstr_free(&include_path);
-		} else {
-			// else place current line here.
-			dstr_cat(&shader_file, line);
-			dstr_cat(&shader_file, "\n");
-		}
-	}
-
-	bfree(file);
-	strlist_free(lines);
-	return shader_file.array;
-}
-
-void stroke_setting_visibility(const char *prop_name, bool visible, obs_properties_t *props)
+void setting_visibility(const char *prop_name, bool visible, obs_properties_t *props)
 {
 	obs_property_t *p = obs_properties_get(props, prop_name);
 	obs_property_set_enabled(p, visible);
 	obs_property_set_visible(p, visible);
 }
 
-void stroke_texrender_set_texture(gs_texture_t *source, gs_texrender_t *dest)
+void texrender_set_texture(gs_texture_t *source, gs_texrender_t *dest)
 {
 	gs_effect_t *pass_through = obs_get_base_effect(OBS_EFFECT_DEFAULT);
 
@@ -167,7 +77,7 @@ void stroke_texrender_set_texture(gs_texture_t *source, gs_texrender_t *dest)
 
 	gs_eparam_t *image = gs_effect_get_param_by_name(pass_through, "image");
 	gs_effect_set_texture(image, source);
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 	if (gs_texrender_begin(dest, w, h)) {
 		gs_ortho(0.0f, (float)w, 0.0f, (float)h, -100.0f, 100.0f);
 		while (gs_effect_loop(pass_through, "Draw"))
@@ -175,6 +85,128 @@ void stroke_texrender_set_texture(gs_texture_t *source, gs_texrender_t *dest)
 		gs_texrender_end(dest);
 	}
 	gs_blend_state_pop();
+}
+
+bool load_effect_with_params(gs_effect_t **effect, const char *effect_file_path,
+			     const struct effect_param_binding *bindings, size_t num_bindings, const char *find,
+			     const char *replace)
+{
+	// File IO and text processing happen outside the graphics lock.
+	struct dstr filename = {0};
+	dstr_cat(&filename, obs_get_module_data_path(obs_current_module()));
+	dstr_cat(&filename, effect_file_path);
+
+	struct dstr shader_text = {0};
+	char *raw = load_shader_from_file(filename.array);
+	if (raw) {
+		dstr_copy(&shader_text, raw);
+		bfree(raw);
+		if (find && replace)
+			dstr_replace(&shader_text, find, replace);
+	} else {
+		blog(LOG_WARNING, "[Spectrum] Unable to read shader file: %s", filename.array);
+	}
+
+	char *errors = NULL;
+	obs_enter_graphics();
+	if (*effect) {
+		gs_effect_destroy(*effect);
+		*effect = NULL;
+	}
+	for (size_t i = 0; i < num_bindings; i++)
+		*bindings[i].param = NULL;
+
+	// No file name: libobs would cache the effect and never free it.
+	if (shader_text.array)
+		*effect = gs_effect_create(shader_text.array, NULL, &errors);
+
+	if (*effect) {
+		for (size_t i = 0; i < num_bindings; i++)
+			*bindings[i].param = gs_effect_get_param_by_name(*effect, bindings[i].name);
+	}
+	obs_leave_graphics();
+
+	if (!*effect && shader_text.array) {
+		blog(LOG_WARNING, "[Spectrum] Unable to load %s.  Errors:\n%s", effect_file_path,
+		     (errors == NULL || strlen(errors) == 0 ? "(None)" : errors));
+	}
+	bfree(errors);
+	dstr_free(&shader_text);
+	dstr_free(&filename);
+
+	return *effect != NULL;
+}
+
+static char *load_shader_from_file_depth(const char *file_name, int depth)
+{
+	if (depth > MAX_SHADER_INCLUDE_DEPTH) {
+		blog(LOG_WARNING, "[Spectrum] Shader include depth exceeded at %s (circular #include?)", file_name);
+		return NULL;
+	}
+
+	char *file = os_quick_read_utf8_file(file_name);
+	if (file == NULL)
+		return NULL;
+	char **lines = strlist_split(file, '\n', true);
+	struct dstr shader_file;
+	dstr_init(&shader_file);
+
+	// Directory of the current file, including the trailing separator.
+	const char *slash = strrchr(file_name, '/');
+	const char *backslash = strrchr(file_name, '\\');
+	const char *sep = slash > backslash ? slash : backslash;
+	const size_t dir_len = sep ? (size_t)(sep - file_name) + 1 : 0;
+
+	for (size_t line_i = 0; lines[line_i] != NULL; line_i++) {
+		const char *line = lines[line_i];
+		if (strncmp(line, "#include", 8) != 0) {
+			dstr_cat(&shader_file, line);
+			dstr_cat(&shader_file, "\n");
+			continue;
+		}
+
+		// Open the included file, place contents here.
+		const char *start = strchr(line, '"');
+		const char *end = start ? strchr(start + 1, '"') : NULL;
+		if (!start || !end) {
+			blog(LOG_WARNING, "[Spectrum] Malformed #include in %s: %s", file_name, line);
+			continue;
+		}
+		start++;
+
+		struct dstr include_path = {0};
+		dstr_ncopy(&include_path, file_name, dir_len);
+		dstr_ncat(&include_path, start, (size_t)(end - start));
+		char *abs_include_path = os_get_abs_path_ptr(include_path.array);
+		char *file_contents = load_shader_from_file_depth(
+			abs_include_path ? abs_include_path : include_path.array, depth + 1);
+		if (file_contents) {
+			dstr_cat(&shader_file, file_contents);
+			dstr_cat(&shader_file, "\n");
+		} else {
+			blog(LOG_WARNING, "[Spectrum] Unable to read included shader: %s", include_path.array);
+		}
+		bfree(abs_include_path);
+		bfree(file_contents);
+		dstr_free(&include_path);
+	}
+
+	bfree(file);
+	strlist_free(lines);
+
+	return shader_file.array;
+}
+
+// Performs loading of shader from file.  Properly includes #include directives.
+char *load_shader_from_file(const char *file_name)
+{
+	return load_shader_from_file_depth(file_name, 0);
+}
+
+gs_effect_t *load_shader_effect(gs_effect_t *effect, const char *effect_file_path)
+{
+	load_effect_with_params(&effect, effect_file_path, NULL, 0, NULL, NULL);
+	return effect;
 }
 
 void source_ref_init(struct source_ref *ref)
@@ -289,7 +321,7 @@ gs_texture_t *render_source_to_texture(obs_source_t *source, gs_texrender_t **te
 		return NULL;
 	}
 
-	*texrender = create_or_reset_texrender_format(*texrender, format);
+	*texrender = create_or_reset_texrender(*texrender, format);
 
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);

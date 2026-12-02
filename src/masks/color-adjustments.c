@@ -80,14 +80,14 @@ static bool setting_mask_adjustment_modified(obs_properties_t *props, obs_proper
 	bool contrast = obs_data_get_bool(settings, "contrast");
 	bool saturation = obs_data_get_bool(settings, "saturation");
 	bool hue_shift = obs_data_get_bool(settings, "hue_shift");
-	mask_setting_visibility("min_brightness_value", brightness, props);
-	mask_setting_visibility("max_brightness_value", brightness, props);
-	mask_setting_visibility("min_contrast_value", contrast, props);
-	mask_setting_visibility("max_contrast_value", contrast, props);
-	mask_setting_visibility("min_saturation_value", saturation, props);
-	mask_setting_visibility("max_saturation_value", saturation, props);
-	mask_setting_visibility("min_hue_shift_value", hue_shift, props);
-	mask_setting_visibility("max_hue_shift_value", hue_shift, props);
+	setting_visibility("min_brightness_value", brightness, props);
+	setting_visibility("max_brightness_value", brightness, props);
+	setting_visibility("min_contrast_value", contrast, props);
+	setting_visibility("max_contrast_value", contrast, props);
+	setting_visibility("min_saturation_value", saturation, props);
+	setting_visibility("max_saturation_value", saturation, props);
+	setting_visibility("min_hue_shift_value", hue_shift, props);
+	setting_visibility("max_hue_shift_value", hue_shift, props);
 	return true;
 }
 

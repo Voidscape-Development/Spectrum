@@ -1,7 +1,7 @@
 #pragma once
 
 #include "stroke-types.h"
-#include "obs-utils.h"
+#include "../common/obs-utils.h"
 
 void load_jump_flood_sdf_effect(stroke_filter_data_t *filter);
 void render_padded_input(stroke_filter_data_t *data);

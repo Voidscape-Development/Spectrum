@@ -352,8 +352,8 @@ static obs_properties_t *properties(void *data, bool is_source, enum filter_type
 			obs_properties_add_list(props, "glow_source", obs_module_text("StrokeSource.Source"),
 						OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
 		obs_property_list_add_string(stroke_source, obs_module_text("StrokeCommon.None"), "");
-		obs_enum_sources(stroke_add_source_to_list, stroke_source);
-		obs_enum_scenes(stroke_add_source_to_list, stroke_source);
+		obs_enum_sources(add_source_to_list, stroke_source);
+		obs_enum_scenes(add_source_to_list, stroke_source);
 	}
 
 	obs_property_t *glow_position_list = obs_properties_add_list(props, "glow_position",
@@ -462,8 +462,8 @@ static obs_properties_t *properties(void *data, bool is_source, enum filter_type
 	obs_property_t *glow_fill_source_source =
 		obs_properties_add_list(props, "glow_fill_source", obs_module_text("StrokeFilter.SourceFill"),
 					OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(stroke_add_source_to_list, glow_fill_source_source);
-	obs_enum_scenes(stroke_add_source_to_list, glow_fill_source_source);
+	obs_enum_sources(add_source_to_list, glow_fill_source_source);
+	obs_enum_scenes(add_source_to_list, glow_fill_source_source);
 	obs_property_list_insert_string(glow_fill_source_source, 0, "None", "");
 
 	gradient_properties(props, GLOW_GRADIENT_PREFIX, data ? &((glow_filter_data_t *)data)->gradient : NULL);
@@ -644,25 +644,25 @@ static bool setting_fill_type_modified(obs_properties_t *props, obs_property_t *
 	}
 	switch (fill_type) {
 	case GLOW_FILL_TYPE_COLOR:
-		stroke_setting_visibility("glow_fill_color", true, props);
-		stroke_setting_visibility("glow_fill_source", false, props);
-		stroke_setting_visibility("glow_fill_image", false, props);
+		setting_visibility("glow_fill_color", true, props);
+		setting_visibility("glow_fill_source", false, props);
+		setting_visibility("glow_fill_image", false, props);
 		break;
 	case GLOW_FILL_TYPE_SOURCE:
-		stroke_setting_visibility("glow_fill_color", false, props);
-		stroke_setting_visibility("glow_fill_source", true, props);
-		stroke_setting_visibility("glow_fill_image", false, props);
+		setting_visibility("glow_fill_color", false, props);
+		setting_visibility("glow_fill_source", true, props);
+		setting_visibility("glow_fill_image", false, props);
 		break;
 	case GLOW_FILL_TYPE_IMAGE:
-		stroke_setting_visibility("glow_fill_color", false, props);
-		stroke_setting_visibility("glow_fill_source", false, props);
-		stroke_setting_visibility("glow_fill_image", true, props);
+		setting_visibility("glow_fill_color", false, props);
+		setting_visibility("glow_fill_source", false, props);
+		setting_visibility("glow_fill_image", true, props);
 		break;
 	case GLOW_FILL_TYPE_GRADIENT:
 	case GLOW_FILL_TYPE_GRADIENT_STRENGTH:
-		stroke_setting_visibility("glow_fill_color", false, props);
-		stroke_setting_visibility("glow_fill_source", false, props);
-		stroke_setting_visibility("glow_fill_image", false, props);
+		setting_visibility("glow_fill_color", false, props);
+		setting_visibility("glow_fill_source", false, props);
+		setting_visibility("glow_fill_image", false, props);
 		break;
 	}
 	return true;
@@ -678,22 +678,22 @@ static bool setting_glow_position_modified(void *data, obs_properties_t *props, 
 
 	switch (position) {
 	case GLOW_POSITION_INNER:
-		stroke_setting_visibility("ignore_source_border", true, props);
-		stroke_setting_visibility("fill", false, props);
-		stroke_setting_visibility("glow_padding", false, props);
-		stroke_setting_visibility("padding_amount", false, props);
-		stroke_setting_visibility("padding_overflow", false, props);
-		stroke_setting_visibility("threshold_inner", true, props);
-		stroke_setting_visibility("threshold_outer", false, props);
+		setting_visibility("ignore_source_border", true, props);
+		setting_visibility("fill", false, props);
+		setting_visibility("glow_padding", false, props);
+		setting_visibility("padding_amount", false, props);
+		setting_visibility("padding_overflow", false, props);
+		setting_visibility("threshold_inner", true, props);
+		setting_visibility("threshold_outer", false, props);
 		break;
 	case GLOW_POSITION_OUTER:
-		stroke_setting_visibility("ignore_source_border", false, props);
-		stroke_setting_visibility("fill", is_source, props);
-		stroke_setting_visibility("glow_padding", true, props);
-		stroke_setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
-		stroke_setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
-		stroke_setting_visibility("threshold_inner", false, props);
-		stroke_setting_visibility("threshold_outer", true, props);
+		setting_visibility("ignore_source_border", false, props);
+		setting_visibility("fill", is_source, props);
+		setting_visibility("glow_padding", true, props);
+		setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
+		setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
+		setting_visibility("threshold_inner", false, props);
+		setting_visibility("threshold_outer", true, props);
 		break;
 	default:
 		break;
@@ -706,7 +706,7 @@ static bool setting_glow_padding_modified(obs_properties_t *props, obs_property_
 	UNUSED_PARAMETER(p);
 	enum padding_type paddingType = (enum padding_type)obs_data_get_int(settings, "glow_padding");
 
-	stroke_setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
-	stroke_setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
+	setting_visibility("padding_amount", paddingType == PADDING_MANUAL, props);
+	setting_visibility("padding_overflow", paddingType != PADDING_NONE, props);
 	return true;
 }

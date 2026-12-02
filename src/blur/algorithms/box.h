@@ -2,7 +2,7 @@
 
 #include <math.h>
 #include <obs-module.h>
-#include "../obs-utils.h"
+#include "../../common/obs-utils.h"
 #include "../blur-filter.h"
 
 #define MIN_BOX_BLUR_RADIUS 0.01f

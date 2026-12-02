@@ -4,7 +4,7 @@
 // rotated) and an optional opacity mask (another source or a gradient).
 
 #include "../common/fx-filter.h"
-#include "../stroke/obs-utils.h"
+#include "../common/obs-utils.h"
 
 #include <util/dstr.h>
 
@@ -305,8 +305,8 @@ static obs_property_t *source_list(obs_properties_t *props, const char *key, con
 {
 	obs_property_t *p = obs_properties_add_list(props, key, obs_module_text(text), OBS_COMBO_TYPE_EDITABLE,
 						    OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(stroke_add_source_to_list, p);
-	obs_enum_scenes(stroke_add_source_to_list, p);
+	obs_enum_sources(add_source_to_list, p);
+	obs_enum_scenes(add_source_to_list, p);
 	obs_property_list_insert_string(p, 0, "None", "");
 	return p;
 }

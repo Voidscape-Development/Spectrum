@@ -3,7 +3,7 @@
 // soft edge and an edge glow.
 
 #include "transition-common.h"
-#include "../stroke/obs-utils.h"
+#include "../common/obs-utils.h"
 
 #include <util/dstr.h>
 
@@ -212,8 +212,8 @@ static obs_properties_t *luma_wipe_properties(void *data)
 
 	p = obs_properties_add_list(props, "lw_source", obs_module_text("LumaWipe.Source"), OBS_COMBO_TYPE_EDITABLE,
 				    OBS_COMBO_FORMAT_STRING);
-	obs_enum_sources(stroke_add_source_to_list, p);
-	obs_enum_scenes(stroke_add_source_to_list, p);
+	obs_enum_sources(add_source_to_list, p);
+	obs_enum_scenes(add_source_to_list, p);
 	obs_property_list_insert_string(p, 0, "None", "");
 
 	tr_add_easing_property(props);

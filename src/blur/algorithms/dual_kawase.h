@@ -2,7 +2,7 @@
 
 #include <math.h>
 #include <obs-module.h>
-#include "../obs-utils.h"
+#include "../../common/obs-utils.h"
 #include "../blur-filter.h"
 
 extern void set_dual_kawase_blur_types(obs_properties_t *props);

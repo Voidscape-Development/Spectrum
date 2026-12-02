@@ -35,7 +35,7 @@ static gs_texture_t *down_sample(alpha_blur_data_t *data, gs_texture_t *input_te
 	data->render = data->render2;
 	data->render2 = tmp;
 
-	data->render = create_or_reset_texrender_format(data->render, GS_R16F);
+	data->render = create_or_reset_texrender(data->render, GS_R16F);
 
 	uint32_t w = level_size(width, divisor);
 	uint32_t h = level_size(height, divisor);
@@ -67,7 +67,7 @@ static gs_texture_t *up_sample(alpha_blur_data_t *data, gs_texture_t *input_text
 	data->render = data->render2;
 	data->render2 = tmp;
 
-	data->render = create_or_reset_texrender_format(data->render, GS_R16F);
+	data->render = create_or_reset_texrender(data->render, GS_R16F);
 
 	uint32_t start_w = gs_texture_get_width(input_texture);
 	uint32_t start_h = gs_texture_get_height(input_texture);
@@ -100,7 +100,7 @@ static gs_texture_t *mix_textures(alpha_blur_data_t *data, gs_texture_t *base, g
 	data->render = data->render2;
 	data->render2 = tmp;
 
-	data->render = create_or_reset_texrender_format(data->render, GS_R16F);
+	data->render = create_or_reset_texrender(data->render, GS_R16F);
 
 	uint32_t w = gs_texture_get_width(base);
 	uint32_t h = gs_texture_get_height(base);
@@ -136,8 +136,8 @@ void dual_kawase_blur(int radius, bool ignore_border, alpha_blur_data_t *data, g
 	// source as transparent, as the triangular blur does.
 	const char *technique = ignore_border ? "Draw" : "DrawBorder";
 	if (radius <= 1) {
-		data->alpha_blur_output = create_or_reset_texrender_format(data->alpha_blur_output, GS_R16F);
-		stroke_texrender_set_texture(texture, data->alpha_blur_output);
+		data->alpha_blur_output = create_or_reset_texrender(data->alpha_blur_output, GS_R16F);
+		texrender_set_texture(texture, data->alpha_blur_output);
 		return;
 	}
 	gs_effect_t *effect_up = data->effect_dual_kawase_upsample;
@@ -150,7 +150,7 @@ void dual_kawase_blur(int radius, bool ignore_border, alpha_blur_data_t *data, g
 
 	uint32_t width = gs_texture_get_width(texture);
 	uint32_t height = gs_texture_get_height(texture);
-	stroke_set_blending_parameters();
+	set_blending_parameters();
 
 	int last_pass = 1;
 	// Down Sampling Loop
@@ -182,8 +182,8 @@ void dual_kawase_blur(int radius, bool ignore_border, alpha_blur_data_t *data, g
 
 	gs_blend_state_pop();
 
-	data->alpha_blur_output = create_or_reset_texrender_format(data->alpha_blur_output, GS_R16F);
-	stroke_texrender_set_texture(texture, data->alpha_blur_output);
+	data->alpha_blur_output = create_or_reset_texrender(data->alpha_blur_output, GS_R16F);
+	texrender_set_texture(texture, data->alpha_blur_output);
 	// Destroy base_render if used (if there was a residual)
 	if (base_render) {
 		gs_texrender_destroy(base_render);
@@ -194,7 +194,7 @@ static void load_dual_kawase_down_sample_effect(alpha_blur_data_t *filter)
 {
 	const char *effect_file_path = "/shaders/stroke/dual_kawase_down_sample.effect";
 	filter->effect_dual_kawase_downsample =
-		stroke_load_shader_effect(filter->effect_dual_kawase_downsample, effect_file_path);
+		load_shader_effect(filter->effect_dual_kawase_downsample, effect_file_path);
 	if (filter->effect_dual_kawase_downsample) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_dual_kawase_downsample);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -212,8 +212,7 @@ static void load_dual_kawase_down_sample_effect(alpha_blur_data_t *filter)
 static void load_dual_kawase_up_sample_effect(alpha_blur_data_t *filter)
 {
 	const char *effect_file_path = "/shaders/stroke/dual_kawase_up_sample.effect";
-	filter->effect_dual_kawase_upsample =
-		stroke_load_shader_effect(filter->effect_dual_kawase_upsample, effect_file_path);
+	filter->effect_dual_kawase_upsample = load_shader_effect(filter->effect_dual_kawase_upsample, effect_file_path);
 	if (filter->effect_dual_kawase_upsample) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_dual_kawase_upsample);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
@@ -231,7 +230,7 @@ static void load_dual_kawase_up_sample_effect(alpha_blur_data_t *filter)
 static void load_dual_kawase_mix_effect(alpha_blur_data_t *filter)
 {
 	const char *effect_file_path = "/shaders/stroke/mix.effect";
-	filter->effect_dual_kawase_mix = stroke_load_shader_effect(filter->effect_dual_kawase_mix, effect_file_path);
+	filter->effect_dual_kawase_mix = load_shader_effect(filter->effect_dual_kawase_mix, effect_file_path);
 	if (filter->effect_dual_kawase_mix) {
 		size_t effect_count = gs_effect_get_num_params(filter->effect_dual_kawase_mix);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {

@@ -5,8 +5,8 @@ mask_bsm_data_t *mask_bsm_create()
 {
 	mask_bsm_data_t *data = bzalloc(sizeof(mask_bsm_data_t));
 
-	data->bsm_mask_texrender = mask_create_or_reset_texrender(data->bsm_mask_texrender);
-	data->bsm_buffer_texrender = mask_create_or_reset_texrender(data->bsm_buffer_texrender);
+	data->bsm_mask_texrender = create_or_reset_texrender(data->bsm_mask_texrender, GS_RGBA);
+	data->bsm_buffer_texrender = create_or_reset_texrender(data->bsm_buffer_texrender, GS_RGBA);
 
 	data->effect_bsm_mask = NULL;
 	data->mask_source_source = NULL;
@@ -77,8 +77,8 @@ void bsm_mask_top_properties(obs_properties_t *props)
 							      obs_module_text("MaskFilter.SourceMask.Source"),
 							      OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(mask_source, obs_module_text("MaskFilter.Common.None"), "");
-	obs_enum_sources(mask_add_source_to_list, mask_source);
-	obs_enum_scenes(mask_add_source_to_list, mask_source);
+	obs_enum_sources(add_source_to_list, mask_source);
+	obs_enum_scenes(add_source_to_list, mask_source);
 
 	obs_property_t *p = obs_properties_add_float(props, "bsm_time", obs_module_text("MaskFilter.BSMMask.Time"), 0.0,
 						     100000.0, 1.0);
@@ -248,7 +248,7 @@ static void render_bsm_alpha_mask(mask_bsm_data_t *data, base_filter_data_t *bas
 	data->bsm_buffer_texrender = base->output_texrender;
 	base->output_texrender = tmp;
 
-	base->output_texrender = mask_create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender(base->output_texrender, GS_RGBA);
 
 	gs_texrender_t *mask_source_render = get_mask_source_render(data, base);
 	if (!mask_source_render) {
@@ -259,7 +259,7 @@ static void render_bsm_alpha_mask(mask_bsm_data_t *data, base_filter_data_t *bas
 
 	setup_bsm_params(data, texture, source_texture, buffer_texture, true);
 
-	mask_set_blending_parameters();
+	set_blending_parameters();
 
 	struct dstr technique;
 	dstr_init_copy(&technique, "Alpha");
@@ -290,9 +290,9 @@ static void render_bsm_adjustment_mask(mask_bsm_data_t *data, base_filter_data_t
 	data->bsm_buffer_texrender = data->bsm_mask_texrender;
 	data->bsm_mask_texrender = tmp;
 
-	data->bsm_mask_texrender = mask_create_or_reset_texrender(data->bsm_mask_texrender);
+	data->bsm_mask_texrender = create_or_reset_texrender(data->bsm_mask_texrender, GS_RGBA);
 
-	base->output_texrender = mask_create_or_reset_texrender(base->output_texrender);
+	base->output_texrender = create_or_reset_texrender(base->output_texrender, GS_RGBA);
 
 	gs_texrender_t *mask_source_render = get_mask_source_render(data, base);
 	if (!mask_source_render) {
@@ -304,7 +304,7 @@ static void render_bsm_adjustment_mask(mask_bsm_data_t *data, base_filter_data_t
 	setup_bsm_params(data, texture, source_texture, buffer_texture, true);
 
 	// 1. Render mask
-	mask_set_blending_parameters();
+	set_blending_parameters();
 
 	struct dstr technique;
 	dstr_init_copy(&technique, "Mask");
@@ -327,7 +327,7 @@ static void render_bsm_adjustment_mask(mask_bsm_data_t *data, base_filter_data_t
 
 	dstr_copy(&technique, "Adjustments");
 
-	mask_set_blending_parameters();
+	set_blending_parameters();
 
 	if (gs_texrender_begin(base->output_texrender, base->width, base->height)) {
 		gs_ortho(0.0f, (float)base->width, 0.0f, (float)base->height, -100.0f, 100.0f);
@@ -350,7 +350,7 @@ static void load_bsm_mask_effect(mask_bsm_data_t *data)
 {
 	const char *effect_file_path = "/shaders/masks/boom-so-much-mask.effect";
 
-	data->effect_bsm_mask = mask_load_shader_effect(data->effect_bsm_mask, effect_file_path);
+	data->effect_bsm_mask = load_shader_effect(data->effect_bsm_mask, effect_file_path);
 	if (data->effect_bsm_mask) {
 		size_t effect_count = gs_effect_get_num_params(data->effect_bsm_mask);
 		for (size_t effect_index = 0; effect_index < effect_count; effect_index++) {
