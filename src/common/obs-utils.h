@@ -4,6 +4,8 @@
 #include <util/dstr.h>
 #include <util/threading.h>
 
+#include <stdio.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
