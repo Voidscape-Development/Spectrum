@@ -130,7 +130,7 @@ static void bind_settings(gs_effect_t *effect, obs_data_t *from, obs_data_t *to,
 		if (!item) {
 			// OBS rejects drawing with a uniform that was never set and
 			// has no default in the shader (ints never have one): zero it.
-			if (gs_effect_get_default_val_size(param) == 0) {
+			if (gs_effect_get_default_val_size(param) == 0 && gs_effect_get_val_size(param) == 0) {
 				static const float zero[16] = {0};
 				if (info.type == GS_SHADER_PARAM_FLOAT || info.type == GS_SHADER_PARAM_INT ||
 				    info.type == GS_SHADER_PARAM_BOOL)
@@ -304,6 +304,10 @@ static fx_filter_t *move_target(fx_filter_t *fx, float *t)
 void fx_filter_set_common(fx_filter_t *fx, gs_effect_t *e, obs_data_t *settings, obs_data_t *to, float t, uint32_t w,
 			  uint32_t h, bool linear, float pad)
 {
+	// First: set_params may render other sources, and one drawn with this
+	// same (cached) effect resets every parameter set before.
+	if (fx->def->set_params)
+		fx->def->set_params(fx, e, settings, to, t, w, h);
 	fx_set_vec2(e, "uv_size", (float)w, (float)h);
 	fx_set_float(e, "linear_input", linear ? 1.0f : 0.0f);
 	const bool dither = !fx->def->dither_key || obs_data_get_bool(settings, fx->def->dither_key);
@@ -313,8 +317,6 @@ void fx_filter_set_common(fx_filter_t *fx, gs_effect_t *e, obs_data_t *settings,
 	if (fx->has_gradient)
 		gradient_bind_lut(&fx->gradient, e);
 	bind_settings(e, settings, to, t);
-	if (fx->def->set_params)
-		fx->def->set_params(fx, e, settings, to, t, w, h);
 }
 
 gs_texture_t *fx_render_source(obs_source_t *source, gs_texrender_t **texrender, uint32_t *w, uint32_t *h)

@@ -22,6 +22,7 @@ float tr_ease(int easing, float t)
 void tr_set_common(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, gs_texture_t *a, gs_texture_t *b,
 		   float progress, float raw, uint32_t cx, uint32_t cy)
 {
+	fx_filter_set_common(fx, effect, settings, NULL, 0.0f, cx, cy, true, 0.0f);
 	// The scenes are sampled through their sRGB views (linear light) and
 	// the output is linear, encoded by the sRGB framebuffer. Float
 	// (HDR / 16-bit) textures are linear already and are sampled as is.
@@ -33,7 +34,6 @@ void tr_set_common(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, g
 		gs_effect_set_texture_srgb(p, b);
 	fx_set_float(effect, "progress", progress);
 	fx_set_float(effect, "raw_progress", raw);
-	fx_filter_set_common(fx, effect, settings, NULL, 0.0f, cx, cy, true, 0.0f);
 }
 
 static void tr_callback(void *data, gs_texture_t *a, gs_texture_t *b, float t, uint32_t cx, uint32_t cy)

@@ -34,7 +34,8 @@ struct fx_filter_def {
 	const char *dither_key;
 	// Technique to draw with; NULL means "Draw".
 	const char *(*technique)(obs_data_t *settings);
-	// Extra parameters, after the automatic ones. `to` is the Move
+	// Extra parameters (not named after settings), set before the
+	// automatic ones; it may render other sources. `to` is the Move
 	// Transition target's settings (or NULL) and `t` its progress.
 	void (*set_params)(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *settings, obs_data_t *to, float t,
 			   uint32_t width, uint32_t height);
