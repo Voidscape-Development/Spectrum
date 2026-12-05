@@ -1,0 +1,42 @@
+// Spectrum Motion: draws the source through this frame's perspective
+// mapping (inverse homography from output px to source px).
+#include "fx-common.effect"
+
+uniform float4 hom0;
+uniform float4 hom1;
+uniform float4 hom2;
+
+// Premultiplied, in the input's light; transparent outside the source.
+float4 tap(float2 s)
+{
+	float4 c = image.SampleLevel(borderSampler, s / uv_size, 0.0);
+	return float4(c.rgb * c.a, c.a);
+}
+
+float4 PSDraw(VertData v_in) : TARGET
+{
+	float3 x = float3(v_in.uv * uv_size, 1.0);
+	float3 h = float3(dot(hom0.xyz, x), dot(hom1.xyz, x), dot(hom2.xyz, x));
+	if (h.z <= 1e-9)
+		return float4(0.0, 0.0, 0.0, 0.0);
+	float2 s = h.xy / h.z;
+	// Where the content is squeezed, average four taps over the pixel's
+	// footprint so fine detail doesn't shimmer as it moves.
+	float2 dx = ddx(s) * 0.25;
+	float2 dy = ddy(s) * 0.25;
+	float4 c = max(length(dx), length(dy)) > 0.3
+			   ? (tap(s - dx - dy) + tap(s + dx - dy) + tap(s - dx + dy) + tap(s + dx + dy)) * 0.25
+			   : tap(s);
+	if (c.a <= 1e-6)
+		return float4(0.0, 0.0, 0.0, 0.0);
+	return fx_output(encode_input(float4(c.rgb / c.a, c.a)), v_in.uv);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSDraw(v_in);
+	}
+}
