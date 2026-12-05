@@ -6,8 +6,10 @@
 
 void label_indent(char *label, const char *label_text);
 extern float (*move_get_transition_filter)(obs_source_t *filter_from, obs_source_t **filter_to);
-// Crop (left, top, right, bottom in source pixels) the source's scene item applies. Render thread.
-bool mask_get_item_crop(obs_source_t *source, struct vec4 *crop);
+// Looks up the crop the parent's scene item applies into base. Scene locks: video_tick only, never render.
+void mask_tick_item_crop(base_filter_data_t *base);
+// Crop (left, top, right, bottom in source pixels) the parent's scene item applies. Render thread.
+bool mask_get_item_crop(base_filter_data_t *base, struct vec4 *crop);
 
 // Updates base's size from the filter target and begins the filter pass.
 // Returns false when nothing should be drawn (HDR sources are passed through).

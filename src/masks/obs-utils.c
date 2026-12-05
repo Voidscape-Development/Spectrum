@@ -120,13 +120,12 @@ static bool crop_from_transform(float width, float height, struct vec4 *crop)
 }
 
 // Crop (left, top, right, bottom in source pixels) that the source's scene item applies: its own crop plus the
-// crop OBS adds for "Crop to Bounding Box". Read from the render transform when possible, otherwise from the
-// item found in the program scene first, then any scene. Call from the render thread before drawing.
-bool mask_get_item_crop(obs_source_t *source, struct vec4 *crop)
+// crop OBS adds for "Crop to Bounding Box", from the item found in the program scene first, then any scene.
+// Takes scene locks, so it must not run while rendering: the render thread holds a scene's video lock there,
+// and locking another scene (audio, then video) inverts the lock order and deadlocks against the UI thread.
+static bool find_item_crop(obs_source_t *source, struct vec4 *crop)
 {
 	const float width = (float)obs_source_get_width(source), height = (float)obs_source_get_height(source);
-	if (crop_from_transform(width, height, crop))
-		return true;
 	struct item_search search = {obs_source_get_name(source), NULL};
 	obs_source_t *output = obs_get_output_source(0);
 	obs_source_t *program = output && obs_source_get_type(output) == OBS_SOURCE_TYPE_TRANSITION
@@ -167,4 +166,22 @@ bool mask_get_item_crop(obs_source_t *source, struct vec4 *crop)
 					OBS_ALIGN_TOP, OBS_ALIGN_BOTTOM, scale.y < 0.0f);
 	}
 	return has_crop(crop);
+}
+
+void mask_tick_item_crop(base_filter_data_t *base)
+{
+	obs_source_t *parent = obs_filter_get_parent(base->context);
+	base->has_item_crop = parent && find_item_crop(parent, &base->item_crop);
+}
+
+// Read from the render transform when possible (exact for whichever item is rendering), otherwise the crop
+// looked up in the last video_tick. Call before the filter starts drawing.
+bool mask_get_item_crop(base_filter_data_t *base, struct vec4 *crop)
+{
+	obs_source_t *source = obs_filter_get_parent(base->context);
+	if (source &&
+	    crop_from_transform((float)obs_source_get_width(source), (float)obs_source_get_height(source), crop))
+		return true;
+	*crop = base->item_crop;
+	return base->has_item_crop;
 }

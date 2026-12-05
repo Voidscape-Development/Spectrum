@@ -1169,8 +1169,8 @@ void render_shape_mask(mask_shape_data_t *data, base_filter_data_t *base, color_
 	// Round the corners the scene item's crop / Crop to Bounding Box leaves visible; far off when uncropped.
 	// Read before the filter starts rendering, while the item's render transform is still current.
 	struct vec4 item_crop;
-	if (type == SHAPE_RECTANGLE && (base->mask_effect != MASK_EFFECT_ALPHA ||
-					!mask_get_item_crop(obs_filter_get_parent(base->context), &item_crop)))
+	if (type == SHAPE_RECTANGLE &&
+	    (base->mask_effect != MASK_EFFECT_ALPHA || !mask_get_item_crop(base, &item_crop)))
 		vec4_set(&item_crop, -1.e5f, -1.e5f, -1.e5f, -1.e5f);
 
 	if (!mask_filter_begin(base)) {

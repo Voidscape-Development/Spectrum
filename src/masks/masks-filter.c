@@ -370,6 +370,8 @@ static void mask_filter_video_tick(void *data, float seconds)
 	}
 
 	mask_source_tick(filter->source_data, seconds);
+	if (filter->base->mask_type == MASK_TYPE_SHAPE && filter->base->mask_effect == MASK_EFFECT_ALPHA)
+		mask_tick_item_crop(filter->base);
 	if (!mask_filter_multi_pass(filter)) {
 		return;
 	}
