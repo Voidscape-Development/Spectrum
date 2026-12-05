@@ -2,6 +2,7 @@
 
 #include <graphics/matrix4.h>
 #include <math.h>
+#include <util/darray.h>
 
 void label_indent(char *label, const char *label_text)
 {
@@ -75,16 +76,18 @@ gs_texture_t *mask_render_source(gs_texrender_t **render, obs_source_t *source)
 	return rendered ? gs_texrender_get_texture(*render) : NULL;
 }
 
-struct item_search {
-	const char *name;
-	obs_sceneitem_t *item;
+struct scene_list {
+	DARRAY(obs_source_t *) da;
 };
 
-static bool find_item_in_scene(void *param, obs_source_t *scene_source)
+// obs_enum_scenes holds the sources lock: only take references here, scene locks are taken after it returns.
+static bool collect_scene(void *param, obs_source_t *scene)
 {
-	struct item_search *search = param;
-	search->item = obs_scene_find_source_recursive(obs_scene_from_source(scene_source), search->name);
-	return !search->item;
+	struct scene_list *list = param;
+	obs_source_t *ref = obs_source_get_ref(scene);
+	if (ref)
+		da_push_back(list->da, &ref);
+	return true;
 }
 
 // Splits the overdraw OBS crops off one axis by bounds alignment, swapping sides when flipped (see obs-scene.c).
@@ -119,45 +122,26 @@ static bool crop_from_transform(float width, float height, struct vec4 *crop)
 	return crop->x > -0.5f && crop->y > -0.5f && crop->z > -0.5f && crop->w > -0.5f && has_crop(crop);
 }
 
-// Crop (left, top, right, bottom in source pixels) that the source's scene item applies: its own crop plus the
-// crop OBS adds for "Crop to Bounding Box", from the item found in the program scene first, then any scene.
-// Takes scene locks, so it must not run while rendering: the render thread holds a scene's video lock there,
-// and locking another scene (audio, then video) inverts the lock order and deadlocks against the UI thread.
-static bool find_item_crop(obs_source_t *source, struct vec4 *crop)
+static void read_item_crop(obs_sceneitem_t *item, float width, float height, struct vec4 *crop)
 {
-	const float width = (float)obs_source_get_width(source), height = (float)obs_source_get_height(source);
-	struct item_search search = {obs_source_get_name(source), NULL};
-	obs_source_t *output = obs_get_output_source(0);
-	obs_source_t *program = output && obs_source_get_type(output) == OBS_SOURCE_TYPE_TRANSITION
-					? obs_transition_get_active_source(output)
-					: obs_source_get_ref(output);
-	if (program)
-		find_item_in_scene(&search, program);
-	obs_source_release(program);
-	obs_source_release(output);
-	if (!search.item)
-		obs_enum_scenes(find_item_in_scene, &search);
-	if (!search.item)
-		return false;
-
 	struct obs_sceneitem_crop c;
-	obs_sceneitem_get_crop(search.item, &c);
+	obs_sceneitem_get_crop(item, &c);
 	vec4_set(crop, (float)c.left, (float)c.top, (float)c.right, (float)c.bottom);
 
-	enum obs_bounds_type type = obs_sceneitem_get_bounds_type(search.item);
-	if (obs_sceneitem_get_bounds_crop(search.item) &&
+	enum obs_bounds_type type = obs_sceneitem_get_bounds_type(item);
+	if (obs_sceneitem_get_bounds_crop(item) &&
 	    (type == OBS_BOUNDS_SCALE_OUTER || type == OBS_BOUNDS_SCALE_TO_WIDTH ||
 	     type == OBS_BOUNDS_SCALE_TO_HEIGHT)) {
 		struct vec2 scale, bounds;
-		obs_sceneitem_get_scale(search.item, &scale);
-		obs_sceneitem_get_bounds(search.item, &bounds);
+		obs_sceneitem_get_scale(item, &scale);
+		obs_sceneitem_get_bounds(item, &bounds);
 		float w = (width - crop->x - crop->z) * fabsf(scale.x);
 		float h = (height - crop->y - crop->w) * fabsf(scale.y);
 		float mul = type == OBS_BOUNDS_SCALE_TO_WIDTH    ? bounds.x / w
 			    : type == OBS_BOUNDS_SCALE_TO_HEIGHT ? bounds.y / h
 			    : bounds.x / bounds.y < w / h        ? bounds.y / h
 								 : bounds.x / w;
-		uint32_t align = obs_sceneitem_get_bounds_alignment(search.item);
+		uint32_t align = obs_sceneitem_get_bounds_alignment(item);
 		if (bounds.x - w * mul < -0.1f)
 			add_bounds_crop(&crop->x, &crop->z, (w * mul - bounds.x) / (fabsf(scale.x) * mul), align,
 					OBS_ALIGN_LEFT, OBS_ALIGN_RIGHT, scale.x < 0.0f);
@@ -165,7 +149,37 @@ static bool find_item_crop(obs_source_t *source, struct vec4 *crop)
 			add_bounds_crop(&crop->y, &crop->w, (h * mul - bounds.y) / (fabsf(scale.y) * mul), align,
 					OBS_ALIGN_TOP, OBS_ALIGN_BOTTOM, scale.y < 0.0f);
 	}
-	return has_crop(crop);
+}
+
+// Crop (left, top, right, bottom in source pixels) that the source's scene item applies: its own crop plus the
+// crop OBS adds for "Crop to Bounding Box", from the item found in the program scene first, then any scene.
+// Takes scene locks, so it must not run while rendering: the render thread holds a scene's video lock there,
+// and locking another scene (audio, then video) inverts the lock order and deadlocks against the UI thread.
+static bool find_item_crop(obs_source_t *source, struct vec4 *crop)
+{
+	const float width = (float)obs_source_get_width(source), height = (float)obs_source_get_height(source);
+	const char *name = obs_source_get_name(source);
+	struct scene_list scenes = {0};
+	obs_source_t *output = obs_get_output_source(0);
+	obs_source_t *program = output && obs_source_get_type(output) == OBS_SOURCE_TYPE_TRANSITION
+					? obs_transition_get_active_source(output)
+					: obs_source_get_ref(output);
+	obs_source_release(output);
+	if (program)
+		da_push_back(scenes.da, &program);
+	obs_enum_scenes(collect_scene, &scenes);
+
+	obs_sceneitem_t *item = NULL;
+	for (size_t i = 0; i < scenes.da.num && !item; i++)
+		item = obs_scene_find_source_recursive(obs_scene_from_source(scenes.da.array[i]), name);
+	// The scenes stay referenced until the item has been read.
+	bool found = item != NULL;
+	if (found)
+		read_item_crop(item, width, height, crop);
+	for (size_t i = 0; i < scenes.da.num; i++)
+		obs_source_release(scenes.da.array[i]);
+	da_free(scenes.da);
+	return found && has_crop(crop);
 }
 
 void mask_tick_item_crop(base_filter_data_t *base)
