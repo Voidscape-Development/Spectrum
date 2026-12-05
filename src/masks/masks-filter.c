@@ -369,7 +369,8 @@ static void mask_filter_video_tick(void *data, float seconds)
 		obs_source_update(filter->base->context, NULL);
 	}
 
-	mask_source_tick(filter->source_data, seconds);
+	obs_source_t *parent = obs_filter_get_parent(filter->base->context);
+	mask_source_tick(filter->source_data, parent, seconds);
 	if (filter->base->mask_type == MASK_TYPE_SHAPE && filter->base->mask_effect == MASK_EFFECT_ALPHA)
 		mask_tick_item_crop(filter->base);
 	if (!mask_filter_multi_pass(filter)) {
@@ -378,7 +379,7 @@ static void mask_filter_video_tick(void *data, float seconds)
 
 	filter->base->rendered = false;
 	filter->base->input_texture_generated = false;
-	bsm_mask_tick(filter->bsm_data, seconds);
+	bsm_mask_tick(filter->bsm_data, parent, seconds);
 }
 
 static void mask_filter_defaults(obs_data_t *settings)

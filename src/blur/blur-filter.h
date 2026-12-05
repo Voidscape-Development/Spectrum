@@ -146,6 +146,7 @@ typedef struct blur_filter_data blur_filter_data_t;
 typedef struct external_source {
 	struct dstr name;
 	obs_weak_source_t *weak;
+	struct cycle_guard guard; // graphics thread only
 } external_source_t;
 
 struct blur_filter_data {
