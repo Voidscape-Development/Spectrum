@@ -68,17 +68,18 @@ void bsm_mask_top_properties(obs_properties_t *props)
 	obs_properties_add_bool(props, "bsm_freeze", obs_module_text("MaskFilter.BSMMask.Freeze"));
 }
 
-void bsm_mask_tick(mask_bsm_data_t *data, float seconds)
+void bsm_mask_tick(mask_bsm_data_t *data, obs_source_t *owner, float seconds)
 {
 	data->seconds = seconds;
 	source_ref_tick(&data->mask_source, seconds);
+	source_ref_check_cycle(&data->mask_source, owner, seconds);
 }
 
 // Renders the mask source into *texture. Returns false (passing the input
 // through to the output) when there is none.
 static bool get_mask_source_texture(mask_bsm_data_t *data, base_filter_data_t *base, gs_texture_t **texture)
 {
-	obs_source_t *source = source_ref_get(&data->mask_source);
+	obs_source_t *source = source_ref_get_safe(&data->mask_source, base->context);
 	if (!source) {
 		gs_texrender_t *tmp = base->output_texrender;
 		base->output_texrender = base->input_texrender;

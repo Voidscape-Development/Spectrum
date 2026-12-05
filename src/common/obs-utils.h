@@ -50,6 +50,19 @@ extern bool load_effect_with_params(gs_effect_t **effect, const char *effect_fil
 // load_effect_with_params() without bindings: returns the new effect (NULL on failure).
 gs_effect_t *load_shader_effect(gs_effect_t *effect, const char *effect_file_path);
 
+// Whether rendering a referenced source would render `owner` again (it is,
+// or contains, owner), which recurses until OBS crashes. Updated from
+// video_tick when the source changes and every second; render trusts it only
+// for the source it was made for.
+struct cycle_guard {
+	const obs_source_t *child; // identity only, never dereferenced
+	bool cycle;
+	float timer;
+};
+void cycle_guard_update(struct cycle_guard *g, obs_source_t *child, obs_source_t *owner, float seconds);
+// True if `context` may render `source` (not itself, its parent, or a source containing it).
+bool cycle_guard_allows(const struct cycle_guard *g, obs_source_t *context, obs_source_t *source);
+
 // A source referenced by name from the settings (a fill source, or the input
 // of a stroke/glow/shadow source).
 //
@@ -72,8 +85,7 @@ struct source_ref {
 	// counts as showing).
 	obs_weak_source_t *held;
 	int held_view;
-	bool cycle;
-	float cycle_timer;
+	struct cycle_guard guard;
 };
 
 void source_ref_init(struct source_ref *ref);
@@ -83,6 +95,10 @@ void source_ref_tick(struct source_ref *ref, float seconds);
 // Returns a new strong reference (release it), or NULL.
 obs_source_t *source_ref_get(struct source_ref *ref);
 bool source_ref_has_name(struct source_ref *ref);
+// source_ref_get(), or NULL when rendering it from `context` would recurse. Render thread.
+obs_source_t *source_ref_get_safe(struct source_ref *ref, obs_source_t *context);
+// Updates the cycle guard without holding the source showing. Graphics thread (video_tick).
+void source_ref_check_cycle(struct source_ref *ref, obs_source_t *owner, float seconds);
 // Keeps the referenced source showing/active while `owner` is (and `used` is
 // true), as a scene does for its items, so sources that only update when
 // shown or live (media, browser sources, ...) work as fills and inputs.

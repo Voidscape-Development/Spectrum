@@ -34,6 +34,6 @@ extern mask_bsm_data_t *mask_bsm_create();
 extern void mask_bsm_destroy(mask_bsm_data_t *data);
 extern void mask_bsm_update(mask_bsm_data_t *data, obs_data_t *settings);
 extern void mask_bsm_defaults(obs_data_t *settings);
-extern void bsm_mask_tick(mask_bsm_data_t *data, float seconds);
+extern void bsm_mask_tick(mask_bsm_data_t *data, obs_source_t *owner, float seconds);
 extern void bsm_mask_top_properties(obs_properties_t *props);
 extern void render_bsm_mask(mask_bsm_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);

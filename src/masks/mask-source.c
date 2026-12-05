@@ -589,14 +589,15 @@ static void draw_source_mask(mask_source_data_t *data, base_filter_data_t *base,
 	mask_filter_end(base, data->effect_source_mask, technique);
 }
 
-void mask_source_tick(mask_source_data_t *data, float seconds)
+void mask_source_tick(mask_source_data_t *data, obs_source_t *owner, float seconds)
 {
 	source_ref_tick(&data->mask_source, seconds);
+	source_ref_check_cycle(&data->mask_source, owner, seconds);
 }
 
 void render_source_mask(mask_source_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj)
 {
-	obs_source_t *source = source_ref_get(&data->mask_source);
+	obs_source_t *source = source_ref_get_safe(&data->mask_source, base->context);
 	if (!source) {
 		obs_source_skip_video_filter(base->context);
 		return;

@@ -121,7 +121,7 @@ extern void mask_source_destroy(mask_source_data_t *data);
 extern void mask_source_update(mask_source_data_t *data, obs_data_t *settings);
 extern void mask_source_defaults(obs_data_t *settings);
 // Resolves the mask source by name. Graphics thread (video_tick).
-extern void mask_source_tick(mask_source_data_t *data, float seconds);
+extern void mask_source_tick(mask_source_data_t *data, obs_source_t *owner, float seconds);
 extern void source_mask_top_properties(obs_properties_t *props, mask_source_data_t *data);
 extern void source_mask_bot_properties(obs_properties_t *props, mask_source_data_t *data);
 extern void render_source_mask(mask_source_data_t *data, base_filter_data_t *base, color_adjustments_data_t *color_adj);

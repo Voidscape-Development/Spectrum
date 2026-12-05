@@ -321,11 +321,27 @@ static void external_source_refresh(blur_filter_data_t *filter, external_source_
 	dstr_free(&name);
 }
 
+// Graphics thread (video_tick).
+static void external_source_check_cycle(blur_filter_data_t *filter, external_source_t *src, obs_source_t *owner,
+					float seconds)
+{
+	pthread_mutex_lock(&filter->sources_mutex);
+	obs_source_t *source = src->weak ? obs_weak_source_get_source(src->weak) : NULL;
+	pthread_mutex_unlock(&filter->sources_mutex);
+	cycle_guard_update(&src->guard, source, owner, seconds);
+	obs_source_release(source);
+}
+
 obs_source_t *external_source_get(blur_filter_data_t *filter, external_source_t *src)
 {
 	pthread_mutex_lock(&filter->sources_mutex);
 	obs_source_t *source = src->weak ? obs_weak_source_get_source(src->weak) : NULL;
 	pthread_mutex_unlock(&filter->sources_mutex);
+	// Rendering a source that is, or contains, this filter's parent would recurse.
+	if (!cycle_guard_allows(&src->guard, filter->context, source)) {
+		obs_source_release(source);
+		return NULL;
+	}
 	return source;
 }
 
@@ -1563,6 +1579,11 @@ static void blur_filter_video_tick(void *data, float seconds)
 		external_source_refresh(filter, &filter->vector_source);
 		external_source_refresh(filter, &filter->depth_source);
 	}
+	obs_source_t *owner = obs_filter_get_parent(filter->context);
+	external_source_check_cycle(filter, &filter->mask_source, owner, seconds);
+	external_source_check_cycle(filter, &filter->background, owner, seconds);
+	external_source_check_cycle(filter, &filter->vector_source, owner, seconds);
+	external_source_check_cycle(filter, &filter->depth_source, owner, seconds);
 
 	const uint32_t width = (uint32_t)obs_source_get_base_width(target);
 	const uint32_t height = (uint32_t)obs_source_get_base_height(target);

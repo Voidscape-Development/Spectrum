@@ -427,28 +427,50 @@ static bool would_cycle(obs_source_t *child, obs_source_t *owner)
 
 // How often to re-check for a cycle while holding a source: scenes can be
 // edited to create one after the reference was made.
-#define SOURCE_REF_CYCLE_CHECK_SECONDS 1.0f
+#define CYCLE_CHECK_SECONDS 1.0f
+
+void cycle_guard_update(struct cycle_guard *g, obs_source_t *child, obs_source_t *owner, float seconds)
+{
+	g->timer -= seconds;
+	if (child != g->child || g->timer <= 0.0f) {
+		g->child = child;
+		g->cycle = child && owner && would_cycle(child, owner);
+		g->timer = CYCLE_CHECK_SECONDS;
+	}
+}
+
+bool cycle_guard_allows(const struct cycle_guard *g, obs_source_t *context, obs_source_t *source)
+{
+	return source && source == g->child && !g->cycle && !is_self_reference(context, source);
+}
+
+obs_source_t *source_ref_get_safe(struct source_ref *ref, obs_source_t *context)
+{
+	obs_source_t *source = source_ref_get(ref);
+	if (!cycle_guard_allows(&ref->guard, context, source)) {
+		obs_source_release(source);
+		return NULL;
+	}
+	return source;
+}
+
+void source_ref_check_cycle(struct source_ref *ref, obs_source_t *owner, float seconds)
+{
+	obs_source_t *child = source_ref_get(ref);
+	cycle_guard_update(&ref->guard, child, owner, seconds);
+	obs_source_release(child);
+}
 
 void source_ref_update_activation(struct source_ref *ref, obs_source_t *owner, bool used, float seconds)
 {
 	obs_source_t *child = used ? source_ref_get(ref) : NULL;
+	cycle_guard_update(&ref->guard, child, owner, seconds);
 	int want_view = 0;
-	if (child && owner) {
+	if (child && owner && !ref->guard.cycle) {
 		want_view = obs_source_active(owner) ? 2 : obs_source_showing(owner) ? 1 : 0;
 	}
 
 	obs_source_t *held = ref->held ? obs_weak_source_get_source(ref->held) : NULL;
-
-	if (child && want_view) {
-		ref->cycle_timer -= seconds;
-		if (child != held || ref->cycle_timer <= 0.0f) {
-			ref->cycle = would_cycle(child, owner);
-			ref->cycle_timer = SOURCE_REF_CYCLE_CHECK_SECONDS;
-		}
-		if (ref->cycle) {
-			want_view = 0;
-		}
-	}
 
 	if (child != held || want_view != ref->held_view) {
 		// Take the new hold before dropping the old one, so a source

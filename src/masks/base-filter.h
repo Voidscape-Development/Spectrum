@@ -1,6 +1,7 @@
 #pragma once
 
 #include <obs-module.h>
+#include <graphics/vec4.h>
 
 #define MASK_EFFECT_ALPHA 1
 #define MASK_EFFECT_ALPHA_LABEL "MaskFilter.Effects.Alpha"
@@ -46,6 +47,10 @@ struct base_filter_data {
 
 	uint32_t mask_effect;
 	uint32_t mask_type;
+
+	// Scene item crop looked up in video_tick, used when the render transform doesn't carry it.
+	struct vec4 item_crop;
+	bool has_item_crop;
 };
 #ifdef __cplusplus
 }

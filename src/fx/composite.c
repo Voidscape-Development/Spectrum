@@ -123,8 +123,8 @@ static gs_texture_t *render_ref(fx_filter_t *fx, struct source_ref *ref, gs_texr
 				uint32_t *h)
 {
 	gs_texture_t *tex = NULL;
-	obs_source_t *source = source_ref_get(ref);
-	if (source && !ref->cycle && !is_self_reference(fx->context, source))
+	obs_source_t *source = source_ref_get_safe(ref, fx->context);
+	if (source)
 		tex = fx_render_source(source, texrender, w, h);
 	obs_source_release(source);
 	return tex;

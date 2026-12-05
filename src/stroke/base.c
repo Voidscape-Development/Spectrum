@@ -127,7 +127,7 @@ static void render_input(struct stroke_base *b)
 	// content isn't clamped to 8-bit SDR.
 	enum gs_color_space space = GS_CS_SRGB;
 	if (b->is_source) {
-		obs_source_t *input = source_ref_get(&b->input_ref);
+		obs_source_t *input = source_ref_get_safe(&b->input_ref, b->context);
 		if (!input) {
 			return;
 		}
@@ -264,10 +264,8 @@ bool stroke_base_bind_fill(struct stroke_base *b, gs_eparam_t *param_texture, gs
 {
 	gs_texture_t *texture = NULL;
 	if (b->fill_type == FILL_TYPE_SOURCE) {
-		obs_source_t *fill_source = source_ref_get(&b->fill_ref);
-		// Rendering our own source here would recurse back into this
-		// filter (which then fails to draw), so treat it as no source.
-		if (fill_source && !is_self_reference(b->context, fill_source)) {
+		obs_source_t *fill_source = source_ref_get_safe(&b->fill_ref, b->context);
+		if (fill_source) {
 			texture = render_source_to_texture(fill_source, &b->fill_texrender);
 		}
 		obs_source_release(fill_source);

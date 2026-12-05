@@ -95,8 +95,8 @@ static void luma_set_params(fx_filter_t *fx, gs_effect_t *effect, obs_data_t *se
 	if (d->type == MAP_IMAGE && d->image) {
 		map = d->image;
 	} else if (d->type == MAP_SOURCE) {
-		obs_source_t *source = source_ref_get(&d->map_ref);
-		if (source && !is_self_reference(fx->context, source)) {
+		obs_source_t *source = source_ref_get_safe(&d->map_ref, fx->context);
+		if (source) {
 			uint32_t w, h;
 			map = fx_render_source(source, &d->map_texrender, &w, &h);
 			linear = true;
