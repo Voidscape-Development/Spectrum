@@ -88,6 +88,16 @@ Effects built from the source's recent frames.
 
 Past frames live in video memory: width x height x 4 bytes each (about 8 MB per frame at 1080p, 33 MB at 4K), capped at 240 frames or 1 GB. Everything is freed when the filter is disabled or its source is hidden, and the history restarts when the source changes size.
 
+### Spectrum Motion (filter)
+Gentle, looping movement of whatever the source shows, such as a logo, inside its own bounds. The motions combine freely, each off at zero.
+
+- **Pulse:** moves towards the camera and back.
+- **Drift:** a slow, smooth random wander with optional rotation, never repeating (a seed picks the path).
+- **Float:** bobs up and down.
+- **Sway:** a 3D wobble that turns, tilts and rolls in perspective, like a hanging sign.
+- **Timing:** a cycle length for each motion, easing (sine, linear, smooth, ease in/out) and a phase offset, so several sources can move out of step.
+- **Keep inside bounds:** the content shrinks just enough that the largest movement never leaves the source's frame.
+
 ### Spectrum transitions
 Scene transitions that blend in linear light, dither their output, keep HDR values, and crossfade the audio. Each has an easing setting (linear, smooth, ease in-out, ease in, ease out).
 
@@ -101,7 +111,7 @@ Scene transitions that blend in linear light, dither their output, keep HDR valu
 
 ### Hotkeys and performance
 - **Hotkeys:** every Spectrum filter gets Enable and Disable hotkeys (bind one key to both to toggle) in Settings > Hotkeys. Bindings are saved with the scene collection.
-- **Move Transition:** when the Move Transition plugin is installed, the Blur, Mask, Stroke, Glow, Shadow, Gradient Map, Color Tools, Long Shadow, Stylize, Composite and Warp filters interpolate between two filter states.
+- **Move Transition:** when the Move Transition plugin is installed, the Blur, Mask, Stroke, Glow, Shadow, Gradient Map, Color Tools, Long Shadow, Stylize, Composite, Warp and Motion filters interpolate between two filter states.
 - **Result caching:** Stroke, Glow and Shadow can cache their result for static inputs such as text and logos, so the distance field or blur isn't recomputed every frame (marching dashes keep moving on a cached stroke).
 
 ## Building
