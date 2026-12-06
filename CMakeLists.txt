@@ -165,7 +165,7 @@ target_sources(
 # Mesh gradients and Colors from Source
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/gradient/gradient-palette.c src/gradient/gradient-palette-dialog.cpp)
 
-# Warp and Time FX
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/fx/warp.c src/fx/time-fx.c)
+# Warp, Time FX and Motion
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/fx/warp.c src/fx/time-fx.c src/fx/motion.c)
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

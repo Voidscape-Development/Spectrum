@@ -69,6 +69,7 @@ extern struct obs_source_info spectrum_composite_filter;
 /* Warp and Time FX */
 extern struct obs_source_info spectrum_warp_filter;
 extern struct obs_source_info spectrum_time_fx_filter;
+extern struct obs_source_info spectrum_motion_filter;
 
 // Registers a filter built on the fx framework, which supports Move
 // Transition interpolation.
@@ -132,6 +133,7 @@ bool obs_module_load(void)
 
 	register_fx_filter(&spectrum_warp_filter);
 	obs_register_source(&spectrum_time_fx_filter);
+	register_fx_filter(&spectrum_motion_filter);
 
 	obs_log(LOG_INFO, "loaded version %s", PLUGIN_VERSION);
 	return true;
