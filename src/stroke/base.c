@@ -1,6 +1,49 @@
 #include "base.h"
 #include "../common/fx-filter.h"
 
+struct find_ctx {
+	obs_source_t *source;
+	bool found;
+};
+
+static void find_source(obs_source_t *parent, obs_source_t *child, void *param)
+{
+	UNUSED_PARAMETER(parent);
+	struct find_ctx *ctx = param;
+	ctx->found |= child == ctx->source;
+}
+
+// Whether source is root or drawn somewhere inside it.
+static bool draws_source(obs_source_t *root, obs_source_t *source)
+{
+	struct find_ctx ctx = {source, root == source};
+	if (root && !ctx.found) {
+		obs_source_enum_full_tree(root, find_source, &ctx);
+	}
+	return ctx.found;
+}
+
+// A cached result goes stale when a source it draws changes its settings (an
+// image relinked or swapped, text edited), which neither the size nor our own
+// settings show. Video sources apply updates in their video_tick, on the
+// graphics thread like stroke_base_tick, so the refs can be read safely here.
+static void source_updated(void *data, calldata_t *cd)
+{
+	struct stroke_base *b = data;
+	obs_source_t *source = calldata_ptr(cd, "source");
+	if (!b->cache || !b->cache_valid || !(obs_source_get_output_flags(source) & OBS_SOURCE_VIDEO)) {
+		return;
+	}
+	obs_source_t *input = b->is_filter ? obs_source_get_ref(obs_filter_get_parent(b->context))
+					   : source_ref_get(&b->input_ref);
+	obs_source_t *fill = source_ref_get(&b->fill_ref);
+	if (draws_source(input, source) || draws_source(fill, source)) {
+		b->cache_valid = false;
+	}
+	obs_source_release(input);
+	obs_source_release(fill);
+}
+
 void stroke_base_init(struct stroke_base *b, obs_source_t *source, const struct stroke_keys *keys,
 		      const struct stroke_ops *ops)
 {
@@ -12,10 +55,12 @@ void stroke_base_init(struct stroke_base *b, obs_source_t *source, const struct 
 	source_ref_init(&b->input_ref);
 	source_ref_init(&b->fill_ref);
 	gradient_init(&b->gradient, source, keys->gradient);
+	signal_handler_connect(obs_get_signal_handler(), "source_update", source_updated, b);
 }
 
 void stroke_base_free(struct stroke_base *b)
 {
+	signal_handler_disconnect(obs_get_signal_handler(), "source_update", source_updated, b);
 	obs_enter_graphics();
 	gs_effect_destroy(b->effect);
 	gs_texrender_destroy(b->input_texrender);
